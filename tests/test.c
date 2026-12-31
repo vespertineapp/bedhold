@@ -322,6 +322,45 @@ static void budgets(void)
     finish();
 }
 
+/* Fill both rings to the last slot as a decision becomes possible. */
+static void full_window(void)
+{
+    const size_t c = BH_MAX_CHANNELS;
+    const size_t checked = BH_DWELL + BH_WINDOW - 1;
+    for (int late = 0; late <= 1; ++late) {
+        pattern(FRAMES * c, -1);
+        start(c, 3, BH_MAX_BLOCK);
+        feed(BH_FAULT, 0);
+        feed(BH_FRESH, BH_DWELL);
+        feed(BH_SYNC, BH_WINDOW - 1);
+        feed(BH_WAIT, BH_MAX_LAG);
+        CHECK(s.mode == BH_VERIFYING && s.released == BH_DWELL);
+        size_t n;
+        CHECK(bh_process(b, BH_AUDIO, bed, BH_MAX_BLOCK, scene, BH_MAX_BLOCK,
+                         result, BH_MAX_OUTPUT - 2, &n) == BH_CAPACITY);
+        push(BH_AUDIO, BH_MAX_BLOCK, checked, late ? 1 : BH_MAX_BLOCK);
+        if (late) {
+            /* A late block must not confirm a return with its leading pair. */
+            CHECK(s.object_start == BH_NONE && s.mode == BH_CHANNELS);
+            CHECK(s.received == s.released);
+            CHECK(!memcmp(bed, result, s.received * c * sizeof(float)));
+        } else {
+            CHECK(s.object_start == BH_DWELL && s.mode == BH_OBJECTS);
+            push(BH_AUDIO, 0, checked + BH_MAX_BLOCK, BH_MAX_LAG);
+        }
+        finish();
+        if (!late) {
+            for (size_t i = 0; i < s.received * c; ++i) {
+                size_t frame = i / c;
+                float want = frame < BH_DWELL ? bed[i] : scene[i];
+                if (frame >= BH_DWELL && frame < BH_DWELL + BH_FADE)
+                    want = mix(bed[i], scene[i], frame - BH_DWELL, BH_FADE);
+                CHECK(result[i] == want);
+            }
+        }
+    }
+}
+
 static void errors(void)
 {
     size_t n = 71;
@@ -375,7 +414,8 @@ int main(void)
     verification();
     quiet();
     budgets();
+    full_window();
     errors();
-    printf("PASS: 8 groups, %zu timelines, 1..24 channels, every block size 1..4096\n", timelines);
+    printf("PASS: 9 groups, %zu timelines, 1..24 channels, every block size 1..4096\n", timelines);
     return 0;
 }

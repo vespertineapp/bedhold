@@ -4,6 +4,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 static uint32_t seed;
 static int step;
@@ -37,6 +38,7 @@ int main(void)
 {
     unsigned errors = 0, returns = 0, calls = 0;
     for (seed = 1; seed <= 512; ++seed) {
+        memset(scene, 0, sizeof scene);
         step = -1;
         size_t channels = 1 + random_word() % BH_MAX_CHANNELS;
         bh *b;
@@ -98,6 +100,8 @@ int main(void)
             CHECK(s.received - s.released <= BH_WINDOW + BH_MAX_LAG);
             CHECK(s.gain >= 0.5f && s.gain <= 2 && s.attempts >= 0 && s.attempts <= 3);
             CHECK(s.bed_start <= s.object_start && s.object_start <= s.final_bed);
+            if (s.mode == BH_CHANNELS && s.object_start != BH_NONE)
+                CHECK(s.final_bed != BH_NONE);
             for (size_t i = 0; i < n * channels; ++i) CHECK(isfinite(out[i]));
             if (s.mode == BH_FINISHED) break;
         }

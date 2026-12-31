@@ -194,8 +194,9 @@ bh_error bh_process(bh *b, bh_event event,
         b->status.attempts >= 3 || b->status.object_start != BH_NONE)) return BH_STATE;
     if (event == BH_SYNC && b->status.mode != BH_VERIFYING) return BH_STATE;
     size_t available = b->queued - b->held + nb;
-    if (ns > available || (b->status.mode == BH_OBJECTS && event != BH_FAULT &&
-        event != BH_END && available - ns > BH_MAX_LAG)) return BH_ALIGNMENT;
+    if (ns > available) return BH_ALIGNMENT;
+    bool late = available - ns > BH_MAX_LAG;
+    if (late && b->status.mode == BH_OBJECTS && event != BH_FAULT) return BH_ALIGNMENT;
     if (capacity < b->queued + nb) return BH_CAPACITY;
     size_t channels = (size_t)b->channels;
     if (invalid(bed, nb * channels) || invalid(scene, ns * channels)) return BH_SAMPLE;
@@ -209,7 +210,8 @@ bh_error bh_process(bh *b, bh_event event,
             fault(b, &out);
         }
         b->status.mode = BH_FINISHED;
-    } else if (event == BH_FAULT) {
+    } else if (event == BH_FAULT || late) {
+        /* Reject a stalled candidate before any pair can confirm a return. */
         fault(b, &out);
     } else if (event == BH_FRESH) {
         b->status.mode = BH_VERIFYING;
@@ -238,8 +240,6 @@ bh_error bh_process(bh *b, bh_event event,
             emit(b, &out, false);
         } else if (j < ns) {
             pair(b, scene + j++ * channels, &out);
-        } else if (b->queued - b->held > BH_MAX_LAG) {
-            abandon(b, &out);
         }
     }
     *written = (size_t)(b->status.released - start);

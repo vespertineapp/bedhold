@@ -26,8 +26,14 @@ enum {
 typedef struct bh bh;
 
 typedef enum {
-    BH_OK, BH_ARGUMENT, BH_RANGE, BH_MEMORY, BH_STATE, BH_ALIGNMENT,
-    BH_CAPACITY, BH_SAMPLE
+    BH_OK,
+    BH_ARGUMENT,   /* Missing pointer or data incompatible with the event. */
+    BH_RANGE,      /* Invalid layout, event, block length or timeline overflow. */
+    BH_MEMORY,     /* Creation could not reserve the two rings. */
+    BH_STATE,      /* Event unavailable in this mode or after BH_END. */
+    BH_ALIGNMENT,  /* Scene ahead of bed or primary lag above BH_MAX_LAG. */
+    BH_CAPACITY,   /* Output cannot hold all pending and incoming frames. */
+    BH_SAMPLE      /* Nonfinite sample or magnitude above 64. */
 } bh_error;
 
 typedef enum {
@@ -66,7 +72,8 @@ bh_error bh_get_status(const bh *instance, bh_status *status);
  * Scene frames pair with the oldest bed frames still awaiting a render.
  * Split at each event. During verification send BH_SYNC at an intact restart
  * after BH_DWELL rendered frames, then continue with BH_AUDIO. A quiet window
- * needs another sync. A failed candidate releases the bed. While on channels
+ * needs another sync. A failed candidate, including one that lags by more
+ * than BH_MAX_LAG frames, releases the bed. While on channels
  * BH_AUDIO ignores any surplus renderer output until a new BH_FRESH.
  * BH_END releases the tail, treating missing scene frames as a fault. */
 bh_error bh_process(bh *instance, bh_event event,
