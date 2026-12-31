@@ -1,0 +1,23 @@
+name: Build and test
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: C library, WAV example and synthetic tests
+        run: nice -n 15 make -j 4 all test fuzz
+      - name: Address and undefined behavior sanitizers
+        run: nice -n 15 make -j 4 CC=clang sanitize
+      - name: Swift package
+        run: nice -n 15 swift test -j 4
