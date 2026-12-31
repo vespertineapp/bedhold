@@ -10,7 +10,7 @@ HEADER = Sources/CBedhold/include/bedhold.h
 BUILD = build
 LIB = $(BUILD)/libbedhold.a
 
-.PHONY: all test fuzz sanitize demo cpp bench clean
+.PHONY: all test fuzz sanitize demo plot cpp bench clean
 all: $(LIB) $(BUILD)/bedhold-wav
 
 $(BUILD):
@@ -45,6 +45,9 @@ cpp: $(BUILD)/playhead
 
 demo: $(BUILD)/bedhold-wav
 	python3 examples/demo.py $(BUILD)/demo $<
+
+plot: $(BUILD)/bedhold-wav
+	python3 -B examples/plot.py $< > $(BUILD)/output.svg
 
 test: $(BUILD)/test $(BUILD)/bedhold-wav
 	$(BUILD)/test

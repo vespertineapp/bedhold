@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="348" viewBox="0 0 1000 348" role="img" aria-labelledby="title desc">
+  <title id="title">From objects to the bed and back</title>
+  <desc id="desc">The last five milliseconds before the fault fade to channels. After a stretch on channels, a fresh renderer warms for at least 128 milliseconds. A restart opens a 138 millisecond check. On success the reverse fade occupies the opening five milliseconds of that buffered window.</desc>
+  <style>
+    text { font-family: Arial, sans-serif; font-size: 18px; fill: #46576c }
+    .label { font-weight: bold; font-size: 21px; fill: #17273e }
+    .paper { fill: #f4f7fa }
+    .guide { stroke: #546882 }
+    .scene { fill: #00776f }
+    .bed { fill: #aa4b0e }
+    .bar { fill: white; font-weight: bold; font-size: 20px }
+    .band { fill: #dee6f0 }
+    @media (prefers-color-scheme: dark) {
+      text { fill: #bbcbe0 }
+      .label { fill: #eff5ff }
+      .paper { fill: #101925 }
+      .guide { stroke: #94aaca }
+      .scene { fill: #55d9c0 }
+      .bed { fill: #ffb566 }
+      .bar { fill: #101925 }
+      .band { fill: #27394e }
+    }
+  </style>
+  <rect width="1000" height="348" rx="22" class="paper"/>
+  <g text-anchor="middle">
+    <text x="275" y="42" class="label">Fault</text>
+    <text x="275" y="68">Bed from here</text>
+    <text x="658" y="42" class="label">Restart</text>
+    <text x="658" y="68">Return if levels agree</text>
+    <path class="guide" stroke-width="2" stroke-dasharray="5 5" d="M275 81V174 M658 81V188 M658 219V247 M942 172V247"/>
+    <path class="scene" d="M44 100 H185 L275 164 H44 Q34 164 34 154 V110 Q34 100 44 100Z"/>
+    <path class="bed" d="M185 100 H748 L658 164 H275 Z"/>
+    <path class="scene" d="M748 100 H956 Q966 100 966 110 V154 Q966 164 956 164 H658Z"/>
+    <text class="bar" x="112" y="139">Objects</text>
+    <text class="bar" x="465" y="139">Channels at frozen gain</text>
+    <text class="bar" x="856" y="139">Objects</text>
+    <g fill="none" class="guide" stroke-width="2">
+      <path d="M185 175 v8 h90 v-8 M658 175 v8 h90 v-8"/>
+    </g>
+    <text x="230" y="209">5 ms fade</text>
+    <text x="703" y="209">5 ms fade</text>
+    <rect class="band" x="369" y="245" width="282" height="54" rx="9"/>
+    <rect class="band" x="665" y="245" width="277" height="54" rx="9"/>
+    <text x="190" y="279" class="label">Fresh renderer</text>
+    <path class="guide" fill="none" stroke-width="2.5" d="M293 272 H349 m-10 -7 10 7 -10 7"/>
+    <text x="510" y="279">Warm up for ≥ 128 ms</text>
+    <text x="803" y="279">Check 138 ms of pairs</text>
+    <text x="500" y="330">Source time · fades enlarged</text>
+  </g>
+</svg>

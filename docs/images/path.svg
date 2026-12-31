@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="286" viewBox="0 0 1000 286" role="img" aria-labelledby="title desc">
+  <title id="title">Two mixes, one source clock</title>
+  <desc id="desc">A decoder supplies a rendered scene and the channel mix from the same stream. Bedhold pairs them frame by frame and sends a single output to the speakers.</desc>
+  <style>
+    text { font-family: Arial, sans-serif; font-size: 18px; fill: #47566c }
+    .name { font-size: 23px; font-weight: bold; fill: #17273e }
+    .paper { fill: #f4f7fa }
+    .card { fill: #fff; stroke: #c4cfdb }
+    .ink { stroke: #354967 }
+    .object { stroke: #00776f }
+    .bed { stroke: #b55311 }
+    .focus { fill: #182c45 }
+    .inset { fill: #fff }
+    .note { fill: #c8d7e8 }
+    @media (prefers-color-scheme: dark) {
+      text { fill: #b5c3d7 }
+      .name { fill: #f0f5fc }
+      .paper { fill: #101925 }
+      .card { fill: #182538; stroke: #37475e }
+      .ink { stroke: #c3d3e9 }
+      .object { stroke: #55d9c0 }
+      .bed { stroke: #ffb566 }
+      .focus { fill: #243d59 }
+    }
+  </style>
+  <rect width="1000" height="286" rx="22" class="paper"/>
+  <g fill="none" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+    <path class="object" d="M162 143 H187 Q210 143 210 120 V98 Q210 75 233 75 H268 m-10 -7 10 7 -10 7 M529 75 H554 Q578 75 578 99 V102 Q578 119 596 119 H612 m-10 -7 10 7 -10 7"/>
+    <path class="bed" d="M162 143 H187 Q210 143 210 166 V188 Q210 211 233 211 H268 m-10 -7 10 7 -10 7 M529 211 H554 Q578 211 578 187 V184 Q578 167 596 167 H612 m-10 -7 10 7 -10 7"/>
+    <path class="ink" d="M149 143 H187 M794 143 H853 m-10 -7 10 7 -10 7"/>
+    <g class="ink">
+      <rect x="54" y="92" width="80" height="60" rx="12"/>
+      <path d="M69 122h3 m8 -10v20 m10 -28v36 m10 -25v14 m10 -20v26 m10 -13h1"/>
+      <rect x="871" y="85" width="36" height="67" rx="6"/>
+      <rect x="920" y="85" width="36" height="67" rx="6"/>
+      <circle cx="889" cy="130" r="11"/><circle cx="889" cy="102" r="4"/>
+      <circle cx="938" cy="130" r="11"/><circle cx="938" cy="102" r="4"/>
+    </g>
+    <g stroke-width="1.5">
+      <rect x="280" y="26" width="249" height="98" rx="16" class="card"/>
+      <rect x="280" y="162" width="249" height="98" rx="16" class="card"/>
+    </g>
+    <g class="object">
+      <circle cx="322" cy="75" r="22" stroke-dasharray="41 8 21 7"/>
+      <circle cx="319" cy="81" r="4"/><circle cx="330" cy="66" r="4"/>
+    </g>
+    <path class="bed" d="M301 199h41 M301 211h41 M301 223h41 m-30 -29v10 m18 2v10 m-13 2v10"/>
+  </g>
+  <rect x="624" y="59" width="170" height="168" rx="19" class="focus"/>
+  <g fill="none" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke="#61ddc5" d="M670 94 h15 l47 36 h16"/>
+    <path stroke="#ffb566" d="M670 130 h15 l47 -36 h16"/>
+  </g>
+  <g text-anchor="middle">
+    <text x="94" y="190" class="name">Decoder</text>
+    <text x="914" y="190" class="name">Speakers</text>
+    <text x="709" y="168" class="name inset">Bedhold</text>
+    <text x="709" y="195" class="note">Hold and fade</text>
+  </g>
+  <text x="365" y="70" class="name">Scene</text>
+  <text x="365" y="96">Rendered objects</text>
+  <text x="365" y="206" class="name">Bed</text>
+  <text x="365" y="232">Channel mix</text>
+</svg>
