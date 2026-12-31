@@ -7,3 +7,7 @@
 - Added a return check for a fresh renderer, a limit of one return per
   timeline, and frame positions for the player to display.
 - Added a Swift package, a PCM16 WAV example, synthetic tests and sanitizer runs.
+- Added a four-second synthetic demo, an optional return in the WAV example
+  and a C++ example that follows the playhead.
+- Added CMake installation, pkg-config metadata, a benchmark, a coverage
+  script and a plot measured from the demo output.
