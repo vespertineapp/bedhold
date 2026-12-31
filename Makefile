@@ -10,7 +10,7 @@ HEADER = Sources/CBedhold/include/bedhold.h
 BUILD = build
 LIB = $(BUILD)/libbedhold.a
 
-.PHONY: all test fuzz sanitize clean
+.PHONY: all test fuzz sanitize demo clean
 all: $(LIB) $(BUILD)/bedhold-wav
 
 $(BUILD):
@@ -30,6 +30,9 @@ $(BUILD)/test: tests/test.c $(LIB)
 
 $(BUILD)/fuzz: tests/fuzz.c $(LIB)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+
+demo: $(BUILD)/bedhold-wav
+	python3 examples/demo.py $(BUILD)/demo $<
 
 test: $(BUILD)/test $(BUILD)/bedhold-wav
 	$(BUILD)/test

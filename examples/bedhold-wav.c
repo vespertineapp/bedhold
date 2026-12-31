@@ -2,16 +2,17 @@
 /* A streaming example for little-endian 16-bit PCM WAV files. */
 #include "bedhold.h"
 #include <errno.h>
+#include <inttypes.h>
 #include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-enum { BLOCK = 1024 };
+enum { BLOCK = 1024, CAPACITY = BLOCK + BH_WINDOW };
 typedef struct { FILE *file; unsigned channels; uint32_t frames; } wav;
 static float scene[BLOCK * BH_MAX_CHANNELS], bed[BLOCK * BH_MAX_CHANNELS];
-static float output[(BLOCK + BH_FADE) * BH_MAX_CHANNELS];
+static float output[CAPACITY * BH_MAX_CHANNELS];
 
 static uint32_t le(const unsigned char *p, int n)
 {
@@ -77,9 +78,9 @@ static int read_pcm(FILE *f, float *pcm, size_t count)
 static int process(bh *b, bh_event event, size_t frames, size_t rendered, unsigned channels, FILE *dest)
 {
     size_t n;
-    if (bh_process(b, event, bed, frames, scene, rendered, output, BLOCK + BH_FADE, &n))
+    if (bh_process(b, event, bed, frames, scene, rendered, output, CAPACITY, &n))
         return 0;
-    unsigned char bytes[2 * (BLOCK + BH_FADE) * BH_MAX_CHANNELS];
+    static unsigned char bytes[2 * CAPACITY * BH_MAX_CHANNELS];
     for (size_t i = 0; i < n * channels; ++i) {
         long x = lroundf(output[i] * 32768);
         if (x < -32768) x = -32768;
@@ -89,7 +90,7 @@ static int process(bh *b, bh_event event, size_t frames, size_t rendered, unsign
     return fwrite(bytes, 2, n * channels, dest) == n * channels;
 }
 
-static int render(bh *b, wav a, wav m, uint32_t at, FILE *dest)
+static int render(bh *b, wav a, wav m, uint32_t at, uint32_t fresh, FILE *dest)
 {
     unsigned char h[44] = {0};
     memcpy(h, "RIFF", 4);
@@ -107,46 +108,70 @@ static int render(bh *b, wav a, wav m, uint32_t at, FILE *dest)
     put(h+34, 16, 2);
     put(h+40, length, 4);
     if (fwrite(h, 1, sizeof h, dest) != sizeof h) return 0;
+    /* Only this synthetic restart is known. Let the library decide the return. */
+    uint32_t sync = fresh < a.frames && a.frames - fresh > BH_DWELL
+                    ? fresh + BH_DWELL : a.frames;
     for (uint32_t pos = 0; pos < a.frames;) {
-        uint32_t n = (pos < at ? at : a.frames) - pos;
+        uint32_t stop = pos < at ? at : pos < fresh ? fresh : pos < sync ? sync : a.frames;
+        uint32_t n = stop - pos;
         if (n > BLOCK) n = BLOCK;
         if (!read_pcm(a.file, scene, n * a.channels) || !read_pcm(m.file, bed, n * a.channels))
             return 0;
-        bh_event event = pos == at ? BH_FAULT : BH_AUDIO;
-        if (!process(b, event, n, pos < at ? n : 0, a.channels, dest)) return 0;
+        bh_event event = BH_AUDIO;
+        if (pos == at) event = BH_FAULT;
+        if (pos == fresh) event = BH_FRESH;
+        if (pos == sync) event = BH_SYNC;
+        size_t rendered = pos < at || pos >= fresh ? n : 0;
+        if (!process(b, event, n, rendered, a.channels, dest)) return 0;
         pos += n;
     }
     return process(b, BH_END, 0, 0, a.channels, dest);
 }
 
+static int frame(const char *arg, uint32_t *value)
+{
+    if (!*arg || strspn(arg, "0123456789") != strlen(arg)) return 0;
+    errno = 0;
+    unsigned long long n = strtoull(arg, NULL, 10);
+    if (errno || n > UINT32_MAX) return 0;
+    *value = (uint32_t)n;
+    return 1;
+}
+
 int main(int argc, char **argv)
 {
-    if (argc != 5 || !argv[3][0] || strspn(argv[3], "0123456789") != strlen(argv[3])) {
-        fprintf(stderr, "Usage: bedhold-wav scene.wav bed.wav fault-frame output.wav\n");
+    uint32_t at, fresh = 0;
+    if ((argc != 5 && argc != 6) || !frame(argv[3], &at) ||
+        (argc == 6 && (!frame(argv[5], &fresh) || fresh <= at))) {
+        fprintf(stderr, "Usage: bedhold-wav scene.wav bed.wav fault-frame output.wav [fresh-frame]\n");
         return 2;
     }
-    errno = 0;
-    unsigned long long at = strtoull(argv[3], NULL, 10);
-    if (errno || at > UINT32_MAX) return 2;
     wav a = { .file = fopen(argv[1], "rb") }, m = { .file = fopen(argv[2], "rb") };
     int ok = 0;
     bh *b = NULL;
     if (!a.file || !m.file || !header(&a) || !header(&m) ||
-        a.channels != m.channels || a.frames != m.frames || at >= a.frames) {
-        fprintf(stderr, "Use matching 48 kHz PCM16 WAVs and a zero-based frame within them.\n");
+        a.channels != m.channels || a.frames != m.frames || at >= a.frames || fresh >= a.frames) {
+        fprintf(stderr, "Use matching 48 kHz PCM16 WAVs and zero-based frames within them.\n");
     } else if (bh_create(&b, (int)a.channels, -1) != BH_OK) {
         fprintf(stderr, "Cannot create Bedhold.\n");
     } else {
         FILE *dest = fopen(argv[4], "wbx");
         if (!dest) perror(argv[4]);
         else {
-            ok = render(b, a, m, (uint32_t)at, dest);
+            ok = render(b, a, m, at, fresh ? fresh : a.frames, dest);
             if (fclose(dest)) ok = 0;
             if (!ok) {
                 fprintf(stderr, "Truncated input or output error.\n");
                 remove(argv[4]);
             }
         }
+    }
+    if (ok) {
+        bh_status s;
+        bh_get_status(b, &s);
+        printf("bed_start=%" PRIu64 " gain=%.6f ", s.bed_start, s.gain);
+        if (s.object_start == BH_NONE) puts("object_start=none");
+        else printf("object_start=%" PRIu64 "\n", s.object_start);
     }
     bh_destroy(b);
     if (a.file) fclose(a.file);
