@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: Apache-2.0
 """Exercise the executable with temporary synthetic PCM, including bad headers."""
 from pathlib import Path
 import struct

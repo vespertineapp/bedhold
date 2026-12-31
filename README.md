@@ -139,7 +139,9 @@ Please credit **Bedhold, by Alexander Szeremeta (Vespertine)** and link to
 · [Earlier work and contributions](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 Copyright © 2026 Alexander Szeremeta. Licensed under the
-[GNU General Public License, version 3 or later](LICENSE).
+[Apache License, Version 2.0](LICENSE). You can use Bedhold in open and
+closed players, and change it. When you ship it, include the licence, pass
+on the [NOTICE](NOTICE) with your credits, and mark the files you changed.
 
 Dolby, Dolby Atmos, Dolby TrueHD and Dolby Digital Plus are trademarks of
 Dolby Laboratories. Vespertine is independent of Dolby Laboratories.

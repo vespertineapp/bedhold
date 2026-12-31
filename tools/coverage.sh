@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: Apache-2.0
 # Run from the project root. Only the library contributes to the totals.
 set -eu
 cov=llvm-cov

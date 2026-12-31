@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: Apache-2.0 */
 /* CPU time in steady playback. No decoder, I/O, device or setup in the loop. */
 #include "bedhold.h"
 #include <stdio.h>

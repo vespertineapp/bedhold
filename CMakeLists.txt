@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: Apache-2.0
 cmake_minimum_required(VERSION 3.16)
 project(Bedhold VERSION 0.1.0 LANGUAGES C)
 include(GNUInstallDirs)

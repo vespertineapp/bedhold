@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 // A player can publish one status snapshot with each batch of queued PCM.
 #include "bedhold.h"
 #include <cstddef>

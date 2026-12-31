@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: Apache-2.0
 """Plot the WAV example's measured stereo levels and fitted fade coefficients."""
 from math import log10
 from pathlib import Path

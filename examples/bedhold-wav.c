@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: Apache-2.0 */
 /* A streaming example for little-endian 16-bit PCM WAV files. */
 #include "bedhold.h"
 #include <errno.h>

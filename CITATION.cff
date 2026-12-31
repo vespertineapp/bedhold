@@ -6,6 +6,6 @@ authors:
   - family-names: Szeremeta
     given-names: Alexander
 version: "0.1.0-unreleased"
-license: GPL-3.0-or-later
+license: Apache-2.0
 repository-code: "https://github.com/vespertineapp/bedhold"
 url: "https://vespertineapp.com"
