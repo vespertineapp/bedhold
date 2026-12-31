@@ -30,7 +30,7 @@ static double measure(bh *b, size_t rendered)
         blocks(b, rendered, SECONDS * BH_RATE / BLOCK);
         clock_t stop = clock();
         if (start == (clock_t)-1 || stop <= start) exit(1);
-        double elapsed = 1000.0 * (double)(stop - start) / CLOCKS_PER_SEC / SECONDS;
+        double elapsed = 1000.0 * (double)(stop - start) / CLOCKS_PER_SEC / (double)SECONDS;
         int i = run;
         while (i && ms[i - 1] > elapsed) {
             ms[i] = ms[i - 1];

@@ -52,8 +52,9 @@ Use a clean build when changing compilers.
 
 One instance, 480 frames per call, repeating synthetic buffers. Each mode
 gets one second of warm-up. The table reports the median of seven passes
-of 30 seconds of audio each, using process CPU time from `clock()`. Objects
-receives both streams. Bed receives only channels after a fault. Timing
+of 30 seconds of audio each, using process CPU time from `clock()`. In
+object mode the benchmark supplies both mixes. After a fault it supplies
+only the bed. Timing
 includes argument checks and output writes. Creation, the fault, verification,
 decoding, routing, device I/O and queueing are outside the timed loops.
 These are steady costs on one shared Mac. They say little about the worst

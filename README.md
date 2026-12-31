@@ -18,7 +18,7 @@ render.
 
 ## Try it in a minute
 
-You need Make, a C11 compiler and Python 3. From a fresh checkout run
+You need Make, a C11 compiler and Python 3. Run this from a fresh checkout.
 
 ```sh
 make -j 4 demo
@@ -27,7 +27,8 @@ make -j 4 demo
 Open `build/demo/out.wav` in a waveform viewer. A tone moves left,
 centers on the bed at **1 second** and returns to the scene on the right
 at **3 seconds**. The [generator](examples/demo.py) leaves `scene.wav` and
-`bed.wav` beside it. Nothing plays automatically.
+`bed.wav` beside it. Nothing plays automatically. The demo refuses to
+overwrite files. Use `make -j 4 BUILD=build/another demo` for a new copy.
 
 ![Measured stereo levels coincide on the bed for two seconds. The two enlarged fades show the scene and bed trading weight over five milliseconds.](docs/images/output.svg)
 
