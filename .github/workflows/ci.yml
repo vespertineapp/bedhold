@@ -1,7 +1,13 @@
 name: Build and test
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -16,8 +22,28 @@ jobs:
         with:
           persist-credentials: false
       - name: C library, WAV example and synthetic tests
-        run: nice -n 15 make -j 4 all test fuzz
+        run: nice -n 15 make -j 4 all test fuzz cpp
       - name: Address and undefined behavior sanitizers
         run: nice -n 15 make -j 4 CC=clang sanitize
       - name: Swift package
         run: nice -n 15 swift test -j 4
+      - name: Regenerate the plot and exercise the benchmark
+        if: runner.os == 'Linux'
+        run: |
+          nice -n 15 make -j 4 plot bench
+          cmp docs/images/output.svg build/output.svg
+      - name: CMake, installed C++ consumer and pkg-config
+        if: runner.os == 'Linux'
+        run: |
+          nice -n 15 cmake -S . -B build/cmake -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_LIBDIR=lib
+          nice -n 15 cmake --build build/cmake -j 4
+          nice -n 15 ctest --test-dir build/cmake --output-on-failure
+          nice -n 15 cmake --install build/cmake --prefix "$PWD/build/install"
+          nice -n 15 cmake -S tests/installed -B build/client -DCMAKE_PREFIX_PATH="$PWD/build/install"
+          nice -n 15 cmake --build build/client -j 4
+          nice -n 15 build/client/player
+          export PKG_CONFIG_PATH="$PWD/build/install/lib/pkgconfig"
+          flags=$(pkg-config --cflags --libs bedhold)
+          read -ra args <<< "$flags"
+          nice -n 15 c++ -std=c++11 examples/playhead.cpp "${args[@]}" -o build/player
+          nice -n 15 build/player
