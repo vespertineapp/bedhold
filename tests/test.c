@@ -217,7 +217,7 @@ static void partitions(void)
 static void verification(void)
 {
     const struct { float db; int accept; } levels[] = {
-        {-100, 0}, {-1.501f, 0}, {-1.499f, 1}, {0, 1}, {1.499f, 1}, {1.501f, 0}, {6, 0}
+        {-INFINITY, 0}, {-100, 0}, {-1.501f, 0}, {-1.499f, 1}, {0, 1}, {1.499f, 1}, {1.501f, 0}, {6, 0}
     };
     for (size_t k = 0; k < sizeof levels / sizeof *levels; ++k) {
         pattern(2 * FRAMES, 1.25f);
@@ -361,6 +361,22 @@ static void full_window(void)
     }
 }
 
+/* A delayed render can fail the level check partway through catching up. */
+static void catch_up(void)
+{
+    pattern(FRAMES, 2);
+    start(1, -1, 1024);
+    feed(BH_FAULT, 0);
+    feed(BH_FRESH, BH_DWELL);
+    feed(BH_SYNC, BH_WINDOW - 1);
+    size_t from = (size_t)s.received;
+    feed(BH_WAIT, 2);
+    push(BH_AUDIO, 0, from, 2);
+    CHECK(s.mode == BH_CHANNELS && s.released == s.received);
+    finish();
+    CHECK(!memcmp(bed, result, s.received * sizeof(float)));
+}
+
 static void errors(void)
 {
     size_t n = 71;
@@ -397,6 +413,12 @@ static void errors(void)
     CHECK(bh_process(b, BH_END, NULL, 0, NULL, 0, result, 4095, &n) == BH_CAPACITY);
     finish();
     CHECK(s.received == 4096);
+    start(1, -1, 4096);
+    CHECK(bh_process(b, BH_END, NULL, 0, scene, 1, NULL, 0, &n) == BH_ARGUMENT);
+    feed(BH_WAIT, BH_MAX_LAG);
+    feed(BH_FAULT, 1); /* Even at full lag a fault can release the whole bed. */
+    CHECK(s.bed_start == 0 && s.released == BH_MAX_LAG + 1);
+    finish();
     start(2, -1, 29);
     feed(BH_AUDIO, 12);
     push(BH_END, 0, 0, 0);
@@ -415,7 +437,8 @@ int main(void)
     quiet();
     budgets();
     full_window();
+    catch_up();
     errors();
-    printf("PASS: 9 groups, %zu timelines, 1..24 channels, every block size 1..4096\n", timelines);
+    printf("PASS: 10 groups, %zu timelines, 1..24 channels, every block size 1..4096\n", timelines);
     return 0;
 }

@@ -26,7 +26,6 @@ struct bh {
      * Both rings wrap together. One extra frame fits before each release. */
     size_t front, held, queued;
     float *bed, *scene;
-    float data[];
 };
 
 bh_error bh_create(bh **instance, int channels, int lfe)
@@ -38,11 +37,13 @@ bh_error bh_create(bh **instance, int channels, int lfe)
     if (samples > (SIZE_MAX - sizeof(bh)) / (2 * sizeof(float))) return BH_RANGE;
     bh *b = malloc(sizeof *b + 2 * samples * sizeof(float));
     if (!b) return BH_MEMORY;
+    /* bh contains a float, so the two trailing rings are float-aligned. */
+    float *data = (float *)(b + 1);
     *b = (bh){
         .status = { .mode = BH_OBJECTS, .bed_start = BH_NONE,
                     .object_start = BH_NONE, .final_bed = BH_NONE, .gain = 1 },
         .channels = channels, .lfe = lfe,
-        .bed = b->data, .scene = b->data + samples
+        .bed = data, .scene = data + samples
     };
     *instance = b;
     return BH_OK;
