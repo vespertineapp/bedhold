@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+CC ?= cc
+AR ?= ar
+CFLAGS ?= -O2
+CFLAGS += -std=c11 -Wall -Wextra -Wpedantic -ffp-contract=off
+CPPFLAGS += -ISources/CBedhold/include
+LDLIBS += -lm
+CORE = Sources/CBedhold/bedhold.c
+HEADER = Sources/CBedhold/include/bedhold.h
+BUILD = build
+LIB = $(BUILD)/libbedhold.a
+
+.PHONY: all test fuzz sanitize clean
+all: $(LIB) $(BUILD)/bedhold-wav
+
+$(BUILD):
+	mkdir -p $@
+
+$(BUILD)/bedhold.o: $(CORE) $(HEADER) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+
+$(LIB): $(BUILD)/bedhold.o
+	$(AR) rcs $@ $<
+
+$(BUILD)/bedhold-wav: examples/bedhold-wav.c $(LIB)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+
+$(BUILD)/test: tests/test.c $(LIB)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+
+$(BUILD)/fuzz: tests/fuzz.c $(LIB)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+
+test: $(BUILD)/test $(BUILD)/bedhold-wav
+	$(BUILD)/test
+	python3 tests/wav.py $(BUILD)/bedhold-wav
+
+fuzz: $(BUILD)/fuzz
+	$(BUILD)/fuzz
+
+sanitize:
+	$(MAKE) BUILD=build/sanitize CFLAGS="$(CFLAGS) -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all" test fuzz
+
+clean:
+	rm -rf build

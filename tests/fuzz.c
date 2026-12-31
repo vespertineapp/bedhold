@@ -1,0 +1,111 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Deterministic stateful fuzzing. A seed and step reproduce any failure. */
+#include "bedhold.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+static uint32_t seed;
+static int step;
+#define CHECK(x) do { if (!(x)) { \
+    fprintf(stderr, "seed %u step %d: %s\n", (unsigned)seed, step, #x); exit(1); \
+} } while (0)
+
+static uint32_t random_word(void)
+{
+    static uint32_t x;
+    if (step == -1) x = seed;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    return x;
+}
+
+static float bed[BH_MAX_BLOCK * BH_MAX_CHANNELS];
+static float scene[BH_MAX_BLOCK * BH_MAX_CHANNELS];
+static float out[BH_MAX_OUTPUT * BH_MAX_CHANNELS];
+
+static void check_error(bh_status a, bh_status z)
+{
+    CHECK(a.mode == z.mode && a.attempts == z.attempts && a.gain == z.gain);
+    CHECK(a.received == z.received && a.released == z.released);
+    CHECK(a.bed_start == z.bed_start && a.object_start == z.object_start &&
+          a.final_bed == z.final_bed);
+}
+
+int main(void)
+{
+    unsigned errors = 0, returns = 0, calls = 0;
+    for (seed = 1; seed <= 512; ++seed) {
+        step = -1;
+        size_t channels = 1 + random_word() % BH_MAX_CHANNELS;
+        bh *b;
+        bh_status s;
+        step = 0;
+        int lfe = (int)(random_word() % (channels + 1)) - 1;
+        CHECK(bh_create(&b, (int)channels, lfe) == BH_OK);
+        CHECK(bh_get_status(b, &s) == BH_OK);
+        for (; step <= 80; ++step) {
+            uint32_t word = random_word();
+            size_t nb = word % 1200;
+            if (word % 19 == 0) nb = BH_MAX_BLOCK;
+            size_t ns = nb;
+            bh_event event = BH_AUDIO;
+            if (s.mode == BH_CHANNELS) {
+                if (s.attempts < 3 && s.object_start == BH_NONE && word % 3) event = BH_FRESH;
+                else ns = 0;
+            } else if (word % (s.mode == BH_OBJECTS ? 8 : 41) == 0) {
+                event = BH_FAULT;
+                ns = 0;
+            } else if (word % 27 == 0) {
+                event = BH_WAIT;
+                ns = 0;
+            } else if (s.mode == BH_VERIFYING && word % 2) {
+                event = BH_SYNC;
+            }
+            float gain = word % 23 ? -1.0f : 0.0f;
+            for (size_t i = 0; i < nb * channels; ++i) {
+                bed[i] = (float)((int)(random_word() % 65536) - 32768) / 65536;
+                scene[i] = bed[i] * gain;
+            }
+            size_t capacity = BH_MAX_OUTPUT;
+            switch (word % 17) {
+            case 0: scene[0] = NAN; break;
+            case 1: bed[0] = -INFINITY; break;
+            case 2: nb = SIZE_MAX; break;
+            case 3: capacity = random_word() % 500; break;
+            case 4: event = (bh_event)(random_word() % 12); break;
+            case 5: ns = random_word() % (BH_MAX_BLOCK + 2); break;
+            }
+            if (step == 80) {
+                event = BH_END;
+                nb = ns = 0;
+                capacity = BH_MAX_OUTPUT;
+            }
+            bh_status before = s;
+            size_t n = SIZE_MAX;
+            ++calls;
+            bh_error e = bh_process(b, event, bed, nb, scene, ns, out, capacity, &n);
+            CHECK(bh_get_status(b, &s) == BH_OK);
+            if (e != BH_OK) {
+                ++errors;
+                CHECK(step != 80 && n == SIZE_MAX);
+                check_error(before, s);
+                continue;
+            }
+            CHECK(n <= capacity && s.released == before.released + n);
+            CHECK(s.received == before.received + nb && s.received >= s.released);
+            CHECK(s.received - s.released <= BH_WINDOW + BH_MAX_LAG);
+            CHECK(s.gain >= 0.5f && s.gain <= 2 && s.attempts >= 0 && s.attempts <= 3);
+            CHECK(s.bed_start <= s.object_start && s.object_start <= s.final_bed);
+            for (size_t i = 0; i < n * channels; ++i) CHECK(isfinite(out[i]));
+            if (s.mode == BH_FINISHED) break;
+        }
+        CHECK(s.mode == BH_FINISHED && s.received == s.released);
+        returns += s.object_start != BH_NONE;
+        bh_destroy(b);
+    }
+    CHECK(errors && returns);
+    printf("PASS: 512 seeds, %u calls, %u rejected calls, %u returns\n", calls, errors, returns);
+    return 0;
+}
