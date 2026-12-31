@@ -1,0 +1,80 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Bedhold, by Alexander Szeremeta (Vespertine)
+ */
+#ifndef BEDHOLD_H
+#define BEDHOLD_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+enum {
+    BH_RATE = 48000,
+    BH_MAX_CHANNELS = 24,
+    BH_MAX_BLOCK = 4096,
+    BH_FADE = 240,
+    BH_DWELL = 6144,
+    BH_WINDOW = BH_DWELL + 2 * BH_FADE,
+    BH_MAX_LAG = 4096,
+    BH_MAX_OUTPUT = BH_MAX_BLOCK + BH_WINDOW + BH_MAX_LAG
+};
+#define BH_NONE UINT64_MAX
+
+typedef struct bh bh;
+
+typedef enum {
+    BH_OK, BH_ARGUMENT, BH_RANGE, BH_MEMORY, BH_STATE, BH_ALIGNMENT,
+    BH_CAPACITY, BH_SAMPLE
+} bh_error;
+
+typedef enum {
+    BH_AUDIO,   /* Continue. Bed alone is enough while on channels. */
+    BH_WAIT,    /* Bed only. The renderer owes these frames later. */
+    BH_FAULT,   /* Failure at the next unrendered frame. Bed only. */
+    BH_FRESH,   /* Start a new renderer on this part of the bed. */
+    BH_SYNC,    /* The next rendered frame is an intact restart point. */
+    BH_END      /* Empty call to flush both streams and finish. */
+} bh_event;
+
+typedef enum { BH_OBJECTS, BH_CHANNELS, BH_VERIFYING, BH_FINISHED } bh_mode;
+
+typedef struct {
+    bh_mode mode;
+    uint64_t received, released;  /* Bed in, output out, in frames. */
+    uint64_t bed_start, object_start, final_bed; /* Zero-based, or BH_NONE. */
+    float gain;
+    int attempts;                /* At most three, including any in progress. */
+} bh_status;
+
+/* One instance per timeline, used serially. lfe is a zero-based channel or -1.
+ * Creation reserves all storage. Destroy accepts NULL. */
+bh_error bh_create(bh **instance, int channels, int lfe);
+void bh_destroy(bh *instance);
+bh_error bh_get_status(const bh *instance, bh_status *status);
+
+/* Interleaved 48 kHz floats, finite, absolute value <= 64. Counts and output
+ * capacity are in FRAMES, each containing 'channels' floats. Each input may
+ * contain 0..BH_MAX_BLOCK frames. NULL is allowed for an empty buffer.
+ * Supply at least (received - released + bed_frames) output frames, or use
+ * BH_MAX_OUTPUT. Output and written must be disjoint from all other buffers.
+ * On success all input is consumed and *written frames are ready. On error
+ * the timeline and output are unchanged. Supply valid, suitably sized buffers.
+ *
+ * Scene frames pair with the oldest bed frames still awaiting a render.
+ * Split at each event. During verification send BH_SYNC at an intact restart
+ * after BH_DWELL rendered frames, then continue with BH_AUDIO. A quiet window
+ * needs another sync. A failed candidate releases the bed. While on channels
+ * BH_AUDIO ignores any surplus renderer output until a new BH_FRESH.
+ * BH_END releases the tail, treating missing scene frames as a fault. */
+bh_error bh_process(bh *instance, bh_event event,
+                    const float *bed, size_t bed_frames,
+                    const float *scene, size_t scene_frames,
+                    float *output, size_t capacity, size_t *written);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

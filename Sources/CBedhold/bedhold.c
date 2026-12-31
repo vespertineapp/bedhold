@@ -1,0 +1,247 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Bedhold, by Alexander Szeremeta (Vespertine)
+ */
+#include "bedhold.h"
+
+#include <math.h>
+#include <stdbool.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* Keep the two products of a fade separately rounded, as in the renderer. */
+#if defined(__clang__)
+#pragma STDC FP_CONTRACT OFF
+#endif
+
+enum { RING = BH_WINDOW + BH_MAX_LAG, TIMEOUT = 2 * BH_RATE };
+
+struct bh {
+    bh_status status;
+    int channels, lfe;
+    double scene_power, bed_power;
+    int age, warm;
+    bool checking, quiet;
+
+    /* From front: 'held' pairs, then 'queued - held' bed-only frames.
+     * Both rings wrap together. One extra frame fits before each release. */
+    size_t front, held, queued;
+    float *bed, *scene;
+    float data[];
+};
+
+bh_error bh_create(bh **instance, int channels, int lfe)
+{
+    if (!instance) return BH_ARGUMENT;
+    if (channels < 1 || channels > BH_MAX_CHANNELS || lfe < -1 || lfe >= channels)
+        return BH_RANGE;
+    size_t samples = (size_t)channels * RING;
+    if (samples > (SIZE_MAX - sizeof(bh)) / (2 * sizeof(float))) return BH_RANGE;
+    bh *b = malloc(sizeof *b + 2 * samples * sizeof(float));
+    if (!b) return BH_MEMORY;
+    *b = (bh){
+        .status = { .mode = BH_OBJECTS, .bed_start = BH_NONE,
+                    .object_start = BH_NONE, .final_bed = BH_NONE, .gain = 1 },
+        .channels = channels, .lfe = lfe,
+        .bed = b->data, .scene = b->data + samples
+    };
+    *instance = b;
+    return BH_OK;
+}
+
+void bh_destroy(bh *b)
+{
+    free(b);
+}
+
+bh_error bh_get_status(const bh *b, bh_status *status)
+{
+    if (!b || !status) return BH_ARGUMENT;
+    *status = b->status;
+    return BH_OK;
+}
+
+static size_t offset(const bh *b, size_t frame)
+{
+    return ((b->front + frame) % RING) * (size_t)b->channels;
+}
+
+/* The output cursor belongs to this call only. */
+static void emit(bh *b, float **out, bool objects)
+{
+    size_t i = offset(b, 0);
+    for (int c = 0; c < b->channels; ++c, ++i)
+        *(*out)++ = objects ? b->scene[i] : b->bed[i] * b->status.gain;
+    b->front = (b->front + 1) % RING;
+    --b->queued;
+    if (b->held) --b->held;
+    ++b->status.released;
+}
+
+static void abandon(bh *b, float **out)
+{
+    b->status.mode = BH_CHANNELS;
+    while (b->queued) emit(b, out, false);
+}
+
+static float blend(float from, float to, float t)
+{
+    /* Also prevent contraction on compilers without FP_CONTRACT support. */
+    volatile float a = from * (1.0f - t), z = to * t;
+    return a + z;
+}
+
+static void fault(bh *b, float **out)
+{
+    if (b->status.mode == BH_OBJECTS) {
+        uint64_t at = b->status.released + b->held;
+        if (b->status.object_start == BH_NONE) b->status.bed_start = at;
+        else b->status.final_bed = at;
+        if (at >= BH_RATE / 10 && b->scene_power > 1e-7 && b->bed_power > 1e-7) {
+            double ratio = sqrt(b->scene_power / b->bed_power);
+            b->status.gain = (float)fmin(2, fmax(0.5, ratio));
+        }
+        size_t n = b->held;
+        for (size_t f = 0; f < n; ++f) {
+            float t = (float)(f + 1) / (float)n;
+            size_t i = offset(b, 0);
+            for (int c = 0; c < b->channels; ++c, ++i)
+                b->scene[i] = blend(b->scene[i], b->bed[i] * b->status.gain, t);
+            emit(b, out, true);
+        }
+    }
+    abandon(b, out);
+}
+
+static void judge(bh *b, float **out)
+{
+    double candidate = 0, reference = 0;
+    for (int c = 0; c < b->channels; ++c) {
+        if (c == b->lfe) continue;
+        for (size_t f = 0; f < BH_WINDOW; ++f) {
+            size_t i = offset(b, f) + (size_t)c;
+            double x = b->scene[i], y = b->bed[i] * b->status.gain;
+            candidate += x * x;
+            reference += y * y;
+        }
+    }
+    /* The reference omits LFE, but the threshold counts every channel. */
+    double threshold = 1e-7 * (double)(BH_WINDOW * b->channels);
+    if (reference <= threshold && candidate <= 10 * threshold) {
+        b->quiet = true;
+        b->checking = false;
+        while (b->held) emit(b, out, false);
+        return;
+    }
+    if (reference <= threshold || candidate == 0 ||
+        fabs(10 * log10(candidate / reference)) > 1.5) {
+        abandon(b, out);
+        return;
+    }
+
+    b->status.object_start = b->status.released;
+    b->status.mode = BH_OBJECTS;
+    for (size_t f = 0; f < BH_FADE; ++f) {
+        float t = (float)(f + 1) / (float)BH_FADE;
+        size_t i = offset(b, 0);
+        for (int c = 0; c < b->channels; ++c, ++i)
+            b->scene[i] = blend(b->bed[i] * b->status.gain, b->scene[i], t);
+        emit(b, out, true);
+    }
+    while (b->held > BH_FADE) emit(b, out, true);
+}
+
+static void pair(bh *b, const float *scene, float **out)
+{
+    size_t i = offset(b, b->held);
+    if (b->status.mode == BH_VERIFYING) {
+        if (!b->checking) {
+            if (b->warm < BH_DWELL) ++b->warm;
+            emit(b, out, false);
+            return;
+        }
+        memcpy(b->scene + i, scene, (size_t)b->channels * sizeof(float));
+        if (++b->held == BH_WINDOW) judge(b, out);
+        return;
+    }
+    for (int c = 0; c < b->channels; ++c, ++i) {
+        double x = scene[c], y = b->bed[i];
+        b->scene[i] = scene[c];
+        b->scene_power += x * x;
+        b->bed_power += y * y;
+    }
+    if (++b->held > BH_FADE) emit(b, out, true);
+}
+
+static bool invalid(const float *buffer, size_t samples)
+{
+    for (size_t i = 0; i < samples; ++i)
+        if (!(fabsf(buffer[i]) <= 64)) return true;
+    return false;
+}
+
+bh_error bh_process(bh *b, bh_event event,
+                    const float *bed, size_t nb, const float *scene, size_t ns,
+                    float *output, size_t capacity, size_t *written)
+{
+    if (!b || !written || (!bed && nb) || (!scene && ns) || (!output && capacity))
+        return BH_ARGUMENT;
+    if ((unsigned)event > BH_END || nb > BH_MAX_BLOCK || ns > BH_MAX_BLOCK ||
+        nb >= BH_NONE - b->status.received) return BH_RANGE;
+    if (b->status.mode == BH_FINISHED) return BH_STATE;
+    if (((event == BH_FAULT || event == BH_WAIT) && ns) ||
+        (event == BH_END && (nb || ns))) return BH_ARGUMENT;
+    if (event == BH_FRESH && (b->status.mode != BH_CHANNELS ||
+        b->status.attempts >= 3 || b->status.object_start != BH_NONE)) return BH_STATE;
+    if (event == BH_SYNC && b->status.mode != BH_VERIFYING) return BH_STATE;
+    size_t available = b->queued - b->held + nb;
+    if (ns > available || (b->status.mode == BH_OBJECTS && event != BH_FAULT &&
+        event != BH_END && available - ns > BH_MAX_LAG)) return BH_ALIGNMENT;
+    if (capacity < b->queued + nb) return BH_CAPACITY;
+    size_t channels = (size_t)b->channels;
+    if (invalid(bed, nb * channels) || invalid(scene, ns * channels)) return BH_SAMPLE;
+
+    float *out = output;
+    uint64_t start = b->status.released;
+    if (event == BH_END) {
+        if (b->status.mode == BH_OBJECTS && b->held == b->queued) {
+            while (b->held) emit(b, &out, true);
+        } else {
+            fault(b, &out);
+        }
+        b->status.mode = BH_FINISHED;
+    } else if (event == BH_FAULT) {
+        fault(b, &out);
+    } else if (event == BH_FRESH) {
+        b->status.mode = BH_VERIFYING;
+        ++b->status.attempts;
+        b->age = b->warm = 0;
+        b->checking = b->quiet = false;
+    } else if (event == BH_SYNC && b->warm == BH_DWELL) {
+        b->checking = true;
+    }
+
+    /* Drain any catch-up render before advancing the bed clock. Then pair
+     * frame by frame so a verification decision never rounds to a block. */
+    size_t extra = ns > nb ? ns - nb : 0;
+    size_t j = 0;
+    while (j < extra && b->status.mode != BH_CHANNELS)
+        pair(b, scene + j++ * channels, &out);
+    for (size_t f = 0; f < nb; ++f) {
+        if (b->status.mode == BH_VERIFYING && ++b->age > TIMEOUT) {
+            if (b->quiet) --b->status.attempts;
+            abandon(b, &out);
+        }
+        memcpy(b->bed + offset(b, b->queued), bed + f * channels, channels * sizeof(float));
+        ++b->queued;
+        ++b->status.received;
+        if (b->status.mode == BH_CHANNELS) {
+            emit(b, &out, false);
+        } else if (j < ns) {
+            pair(b, scene + j++ * channels, &out);
+        } else if (b->queued - b->held > BH_MAX_LAG) {
+            abandon(b, &out);
+        }
+    }
+    *written = (size_t)(b->status.released - start);
+    return BH_OK;
+}
