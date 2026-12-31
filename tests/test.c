@@ -134,9 +134,47 @@ static void levels(void)
     CHECK(s.gain == (float)sqrt(2.5));
 }
 
+/* Warm-up and the accepted check never enter the cumulative gain estimator. */
+static void later_gain(void)
+{
+    const int resume = 4800 + 1 + BH_DWELL + BH_WINDOW;
+    for (int i = 0; i < FRAMES; ++i) {
+        bed[i] = 0.25f;
+        scene[i] = i >= resume ? 0.125f : 0.375f;
+    }
+    start(1, -1, 1024);
+    feed(BH_AUDIO, 4800);
+    feed(BH_FAULT, 1);
+    CHECK(s.gain == 1.5f);
+    feed(BH_FRESH, BH_DWELL);
+    feed(BH_SYNC, BH_WINDOW);
+    CHECK(s.mode == BH_OBJECTS && s.gain == 1.5f);
+    feed(BH_AUDIO, 4800);
+    feed(BH_FAULT, 1);
+    CHECK(s.gain == (float)sqrt((1.5 * 1.5 + 0.5 * 0.5) / 2));
+    finish();
+    CHECK(result[resume + 4800] == 0.25f * s.gain);
+}
+
 static void latency(void)
 {
     pattern(15000, -1);
+    /* The two outcomes of the delay example in the player guide. */
+    for (int lost = 0; lost <= 1; ++lost) {
+        start(1, -1, 960);
+        feed(BH_AUDIO, 960);
+        CHECK(s.released == 720);
+        feed(BH_WAIT, 480);
+        CHECK(s.released == 720);
+        if (lost) {
+            feed(BH_FAULT, 0);
+            CHECK(s.released == 1440 && s.bed_start == 960);
+        } else {
+            push(BH_AUDIO, 0, 960, 480);
+            CHECK(s.released == 1200 && s.bed_start == BH_NONE);
+        }
+        finish();
+    }
     for (size_t n = 0; n <= 241; ++n) {
         start(1, -1, 83);
         feed(BH_AUDIO, n);
@@ -431,6 +469,7 @@ int main(void)
 {
     faults();
     levels();
+    later_gain();
     latency();
     partitions();
     verification();
@@ -439,6 +478,6 @@ int main(void)
     full_window();
     catch_up();
     errors();
-    printf("PASS: 10 groups, %zu timelines, 1..24 channels, every block size 1..4096\n", timelines);
+    printf("PASS: 11 groups, %zu timelines, 1..24 channels, every block size 1..4096\n", timelines);
     return 0;
 }
