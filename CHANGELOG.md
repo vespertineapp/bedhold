@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 0.1.0 (2026-12-31)
 
 - Added the 48 kHz C11 library for one to 24 channels, with a five-millisecond
   hold, power matching, and sample-aligned fades between objects and the bed.

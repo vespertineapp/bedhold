@@ -4,7 +4,8 @@ When the data that places sounds around a room is damaged, the same
 stream may still carry an intact channel mix, the **bed**.
 Bedhold fades to that mix at the same sample position, using a gain
 measured before the fault, and can fade back once after checking a fresh
-render.
+render. It was made for [Vespertine](https://vespertineapp.com), the free
+Mac music player, where it arrives in version 1.5.
 
 ![The decoder supplies a rendered scene and the channel bed. Bedhold pairs the two mixes and sends one output to the speakers.](docs/images/path.svg)
 
