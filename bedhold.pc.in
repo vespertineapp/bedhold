@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+prefix=${pcfiledir}/@PC_PREFIX@
+includedir=${prefix}/@PC_INCLUDE@
+libdir=${pcfiledir}/..
+
+Name: Bedhold
+Description: Sample-aligned recovery from a rendered scene to its channel mix
+Version: @PROJECT_VERSION@
+Libs: -L${libdir} -lbedhold @BEDHOLD_MATH@
+Cflags: -I${includedir}
