@@ -127,8 +127,10 @@ static void observe(bh *b, const float *bed, const float *scene)
         /* Fall back toward the frozen estimate on unseen or variable material. */
         p->target = p->anchor;
         if (bin->count >= 5 && bin->m2 <= 0.35 * 0.35 * (double)bin->count) {
-            const double radius = 1.1220184543019633; /* 1 dB */
-            double target = pow(10, bin->mean / 20);
+            /* Halfway in dB minimizes the larger distance to the two
+             * estimates. The true ratio can still be outside that interval. */
+            const double radius = 1.0901844923851276; /* 0.75 dB */
+            double target = sqrt(p->anchor * pow(10, bin->mean / 20));
             target = fmin(p->anchor * radius, fmax(p->anchor / radius, target));
             p->target = fmin(2, fmax(0.5, target));
         }

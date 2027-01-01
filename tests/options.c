@@ -141,6 +141,7 @@ static void decisions(void)
         {0.1f, 0, 1, true, BH_CHANNELS},
         {0.00142f, 0, 1, false, BH_OBJECTS},
         {0.00141f, 0, 1, false, BH_VERIFYING},
+        {0.00046f, -0.5, 1, false, BH_VERIFYING},
         {0.0001f, 0, 1, false, BH_VERIFYING},
         {0.0001f, 30, 1, false, BH_CHANNELS},
         {0, 0, 1, false, BH_VERIFYING}
@@ -181,6 +182,28 @@ static void decisions(void)
         CHECK(s.mode == BH_OBJECTS && s.object_start == at);
         finish();
         CHECK(!memcmp(out, bed, 2 * at * sizeof(float)));
+    }
+}
+
+static void bands(void)
+{
+    /* Keep the level equal and the dot product high. Move one component
+     * from DC to Nyquist to straddle both first-difference thresholds. */
+    const double high[] = {0.099, 0.101, 0.249, 0.251};
+    const bh_mode want[] = {BH_OBJECTS, BH_VERIFYING, BH_VERIFYING, BH_CHANNELS};
+    for (int i = 0; i < 4; ++i) {
+        start(BH_RETRY, 2, -1, 601);
+        feed(BH_FAULT, 0);
+        feed(BH_FRESH, BH_DWELL);
+        for (int f = BH_DWELL; f < BH_DWELL + BH_WINDOW; ++f) {
+            bed[2*f] = 1;
+            bed[2*f+1] = 0;
+            scene[2*f] = (float)sqrt(1 - high[i] * high[i]);
+            scene[2*f+1] = (float)(f % 2 ? high[i] : -high[i]);
+        }
+        feed(BH_SYNC, BH_WINDOW);
+        CHECK(s.mode == want[i]);
+        finish();
     }
 }
 
@@ -229,7 +252,7 @@ static void timeouts(void)
 enum { TICK = BH_RATE / 10, TRAIN = BH_RATE };
 
 /* Equal bed energy in two distinct bands. For either direction of change,
- * catch every gain step, the 100 ms delay, and the one dB stop. */
+ * catch every gain step, the 100 ms delay, and the 0.75 dB stop. */
 static void levels(bool up)
 {
     static float baseline[FRAMES];
@@ -269,27 +292,29 @@ static void levels(bool up)
             if (f < TRAIN + TICK) CHECK(g == anchor);
             CHECK(g >= 0.5 && g <= 2 && (up ? g >= prev : g <= prev));
             CHECK(fabs(20 * log10(g / prev)) <= 0.5 / BH_RATE + 0.0000011);
-            CHECK(fabs(20 * log10(g / anchor)) < 1.000001);
+            CHECK(fabs(20 * log10(g / anchor)) < 0.750001);
             prev = g;
         }
-        CHECK(fabs(20 * log10(prev / anchor) - (up ? 1 : -1)) < 0.000001);
+        CHECK(fabs(20 * log10(prev / anchor) - (up ? 0.75 : -0.75)) < 0.000001);
         CHECK(s.gain == prev);
     }
 }
 
 static void confidence(void)
 {
-    for (int kind = 0; kind < 5; ++kind) {
+    for (int kind = 0; kind < 6; ++kind) {
         /* Four observations, conflicting ratios, a quiet bed, an unseen
-         * level and LFE-only input must all leave the anchor alone. */
+         * level, LFE-only input and a silent scene in the matching band
+         * must all leave the anchor alone. */
         for (int f = 0; f < 2 * TRAIN; ++f) {
             bool high = f >= (kind ? 5 : 6) * TICK;
             bed[f] = high && f % 2 ? -0.25f : 0.25f;
             if (f >= TRAIN && kind == 2) bed[f] *= 0.001f;
             if (f >= TRAIN && kind == 3) bed[f] *= 0.1f;
+            if (kind == 5 && high) bed[f] = (float)(0.25 * sin(0.5 * f));
             float ratio = high ? 1.1f : 0.9f;
             if (kind == 1 && high && f / TICK % 2) ratio = 1.5f;
-            scene[f] = bed[f] * ratio;
+            scene[f] = kind == 5 && high ? 0 : bed[f] * ratio;
         }
         start(BH_FOLLOW, 1, kind == 4 ? 0 : -1, 89);
         feed(BH_AUDIO, TRAIN);
@@ -377,6 +402,7 @@ int main(void)
     for (size_t i = 0; i < sizeof chunks / sizeof *chunks; ++i) repeats(chunks[i]);
     delayed();
     decisions();
+    bands();
     timeouts();
     levels(false);
     levels(true);
