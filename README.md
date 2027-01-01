@@ -146,13 +146,23 @@ insufficient. See the [method](docs/method.md#optional-policies) and
 ## Limits
 
 Bedhold cannot repair a damaged bed, detect a missed update or verify
-object positions. It needs access to both mixes. The library tests use
-synthetic signals only.
+object positions. It needs access to both mixes. The standalone tests use
+synthetic signals.
 
-In [Vespertine’s tests](docs/measurements.md#measurements-in-vespertine),
-**25 of 37** damaged copies returned to objects and **12 stayed on channels**.
-On repeated material, loudness drift with the frozen gain reached **0.62 LU**
-over ten seconds. Nobody has done a listening test.
+In the [Vespertine stream tests](docs/measurements.md#measurements-in-vespertine),
+the default matched the player sample for sample on 37 damaged copies.
+It returned to objects on **25 of 37**. Retry returned on **22 of 37**.
+It lost three DD+ 9.1.6 returns and delayed eight other DD+ returns
+by 160 ms each. Full object time fell by 2.003 seconds across the copies.
+
+Each of three 180-second tracks made by repeating the fixtures had
+five faults. Retry increased returns from one to three on each track.
+Mean ten-second loudness error fell on all three. With retry, peak error
+was 0.094 LU on TrueHD, 0.617 LU on DD+ 7.1.4 and 0.379 LU on DD+ 9.1.6.
+Two peaks rose slightly. Follow alone changed each mean by less than
+0.0001 LU. All 118 Bedhold returns across the short and long trials
+matched the clean render after the fade. Clean runs were bit-identical
+at every setting. These tests did not assess audibility.
 
 ## Credit and licence
 

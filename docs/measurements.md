@@ -164,7 +164,7 @@ These loops do not exercise the extra work at a verification decision.
 
 ## Library tests
 
-Only synthetic PCM was used to test Bedhold. The
+The standalone tests use synthetic PCM. The
 [C suite](../tests/test.c) ran 4,825 timelines. It covers all 4,096 allowed
 nonempty block sizes in mono and eight block sizes on each other layout
 through 24 channels for the same fault, return and later fault. The
@@ -194,32 +194,204 @@ packet decoding and routing with PCM injection. All **68 timelines and
 lengths and handoff positions. The harness depends on the player source
 and is outside this repository. This result covers those timelines only.
 
-The player can finish a whole packet when a check reaches 6,624 pairs.
+The player finishes the packet when a check reaches 6,624 pairs.
 Bedhold stops at exactly 6,624. Extra samples can change a borderline
 decision or a later gain calculation. Bedhold can also start on channels
 before any scene has rendered. The reviewed player reports an error there.
 
 ## Measurements in Vespertine
 
-These results belong to the player’s tests on damaged streams. They were
-not obtained by running this library on recordings.
+### Short inputs
 
-- The short tests covered 17 damaged copies of one TrueHD scene and 20
-  damaged copies of two Dolby Digital Plus streams. After fitting a
-  single gain to an independent channel decode, the largest bed residuals
-  were 3.57 × 10⁻⁹ and 4.00 × 10⁻⁷ of full scale respectively. Fades
-  were within 10⁻⁶ of the expected blend.
-- With the level check, **25 of 37 returned to objects**. The samples
-  after those return fades matched the clean render exactly. **12 stayed
-  on channels**. One remaining window was too quiet to judge at −103 dBFS.
-  The figures describe a small collection of deliberately damaged copies.
-- The longer tests repeated short inputs to make three-minute tracks.
-  With five faults per track, playback returned once, then stayed on
-  channels after the next fault. In ten-second windows, loudness drift
-  from the clean render reached **0.62 LU** for Dolby Digital Plus 7.1.4,
-  0.38 LU for 9.1.6 and 0.09 LU for TrueHD. A frozen unweighted gain can
-  drift as the content changes. Repetition limits what we can infer about
-  the dynamics of a full song.
+Vespertine `13fac353` reproduced the original set of 37 damaged copies.
+The player and Bedhold with both options off gave **identical output bits
+on all 37**. The player tests fitted one gain to a separate channel
+decode. The largest residuals were 3.57 × 10⁻⁹ of full scale for TrueHD
+and 4.00 × 10⁻⁷ for DD+. The outgoing fades were within 10⁻⁶ of the
+expected blend. The 25 return fades and tails had zero reported error.
 
-Nobody has done a listening test. Timing, level and sample comparisons
-cannot establish audibility or prove correct object positions.
+Each cell gives **returns / seconds of full object output**, including
+the clean opening. The 37 copies total 50 seconds.
+
+| Source | Off | Retry | Follow | Both |
+| --- | ---: | ---: | ---: | ---: |
+| TrueHD, 17 copies | 12 / 28.643 | 12 / 28.643 | 12 / 28.643 | 12 / 28.643 |
+| DD+ 7.1.4, 10 | 6 / 5.357 | 6 / 4.717 | 6 / 5.357 | 6 / 4.717 |
+| DD+ 9.1.6, 10 | 7 / 5.513 | 4 / 4.150 | 7 / 5.513 | 4 / 4.150 |
+| All | 25 / 39.513 | 22 / 37.510 | 25 / 39.513 | 22 / 37.510 |
+
+Counting only full object output **after** a return gives 17.966 s for
+off and follow, 15.963 s for retry and both. Every accepted return
+matched the clean samples. Each of off and follow passed 10,797,440
+post-fade sample comparisons, each of retry and both 9,382,016.
+Retry delayed four returns per DD+ layout by 7,680 frames (160 ms).
+It lost two returns at packet 10 and one at packet 14 in DD+ 9.1.6.
+The two flips in packet 10 were in different bytes. Retry changes the
+evidence needed even on the initial attempt.
+
+The 12 player runs that stayed on channels are below. Packet numbers
+start at zero. Count a missing restart when no fresh audio ever began,
+then check the time available after that audio started. This gives
+two missing restarts, nine short endings, one quiet window and zero
+failed level checks.
+
+| Source | Damaged packet | Copies | Observation |
+| --- | --- | ---: | --- |
+| TrueHD | 2380 | 1 | No later major sync. |
+| TrueHD | 2229 | 1 | The renderer opened at 2289, the last major sync. No restart produced audio. |
+| TrueHD | 2124 | 1 | Audio began at 2289 with only 4,440 frames left to warm up. |
+| TrueHD | 1967, 2006 | 2 | Audio began at 2169 with 9,240 frames left. The last sync was only 4,800 frames later, before the 6,144-frame warm-up ended. |
+| Both DD+ layouts | 20 | 2 | Only 6,144 frames remained from the fresh packet. |
+| Both DD+ layouts | 17 | 2 | The check got 3,104 of 6,624 required frames. |
+| Both DD+ layouts | 15 | 2 | The check got 6,176 of 6,624 frames. |
+| DD+ 7.1.4 | 14 | 1 | The final 7,712-frame player check measured −103.37 dBFS on the scaled bed. Too quiet to decide. |
+
+### Five faults in 180 seconds
+
+The off column below is Bedhold's default. The Swift player returned once
+per track at the same positions. Its peak errors in TrueHD, DD+ 7.1.4
+and DD+ 9.1.6 were 0.093222, 0.617570 and 0.379234 LU.
+
+| Source | Options | Returns | Full object seconds | Mean absolute LU | Peak absolute LU |
+| --- | --- | ---: | ---: | ---: | ---: |
+| TrueHD | Off | 1 | 53.650 | 0.065459 | 0.093220 |
+| | Retry | 3 | 130.759 | 0.025845 | 0.094179 |
+| | Follow | 1 | 53.650 | 0.065367 | 0.093089 |
+| | Both | 3 | 130.759 | 0.025826 | 0.094113 |
+| DD+ 7.1.4 | Off | 1 | 53.712 | 0.433602 | 0.617609 |
+| | Retry | 3 | 130.524 | 0.172208 | 0.617457 |
+| | Follow | 1 | 53.712 | 0.433605 | 0.617609 |
+| | Both | 3 | 130.524 | 0.172267 | 0.617623 |
+| DD+ 9.1.6 | Off | 1 | 53.712 | 0.263679 | 0.379249 |
+| | Retry | 3 | 130.364 | 0.104162 | 0.379416 |
+| | Follow | 1 | 53.712 | 0.263676 | 0.379249 |
+| | Both | 3 | 130.364 | 0.104476 | 0.380557 |
+
+Retry used all three attempts on each track. The last two faults got
+no return. Mean error fell on all three tracks, while peak error rose
+slightly in TrueHD and DD+ 9.1.6. Follow alone changed each mean by
+less than 0.0001 LU. Adding it to retry raised the DD+ 9.1.6 peak by
+0.00114 LU. These differences describe the repeated fixtures only.
+
+The damaged long outputs differed between the player and Bedhold off.
+The player's successful checks took 6,640 pairs for TrueHD and 7,680
+for DD+. Bedhold resumes accumulating ordinary pairs after exactly
+6,624. The next fault can therefore use a different gain. The two
+default runs' absolute errors began to differ in the window containing
+the second fault and were within 0.00004 LU in every window.
+
+There were **zero wrong acceptances in 118 Bedhold returns** across the
+short and long damaged runs, counting each option set once. Every clean
+short input and every clean 180-second track matched the normal player
+bit for bit with all four settings (24 comparisons).
+
+### Cost on the five-fault tracks
+
+CPU columns give median thread CPU milliseconds per second of audio
+across three passes, with the change from off in parentheses. Longest
+calls are maxima in milliseconds across those passes. CPU and elapsed
+maxima can come from different calls. The timed Bedhold call is
+`bh_process` at the Swift boundary. The enclosing decoder refill includes
+packet reads, rendering, routing, Bedhold, buffer copies and test
+instrumentation. The two columns overlap. Opening files, scoring the
+completed output and device I/O are outside these measurements.
+
+| Format | Options | Bedhold CPU | Refill CPU | Longest Bedhold CPU / wall | Longest refill wall |
+| --- | --- | ---: | ---: | ---: | ---: |
+| TrueHD | Off | 0.947 | 9.413 | 0.111 / 0.247 | 2.334 |
+|  | Retry | 1.118 (+0.171) | 12.943 (+3.530) | 0.108 / 0.240 | 2.329 |
+|  | Follow | 1.601 (+0.654) | 10.251 (+0.838) | 0.090 / 0.378 | 2.211 |
+|  | Both | 1.660 (+0.713) | 13.027 (+3.614) | 0.104 / 0.253 | 2.392 |
+| DD+ 7.1.4 | Off | 0.709 | 22.366 | 0.113 / 5.004 | 49.063 |
+|  | Retry | 0.807 (+0.098) | 49.885 (+27.519) | 0.175 / 0.962 | 23.875 |
+|  | Follow | 1.242 (+0.533) | 21.911 (-0.455) | 0.174 / 0.406 | 16.415 |
+|  | Both | 1.714 (+1.005) | 68.716 (+46.351) | 0.474 / 50.202 | 215.728 |
+| DD+ 9.1.6 | Off | 0.929 | 25.228 | 0.192 / 42.510 | 245.591 |
+|  | Retry | 1.168 (+0.239) | 59.093 (+33.865) | 0.302 / 0.301 | 21.122 |
+|  | Follow | 1.743 (+0.814) | 26.294 (+1.066) | 0.269 / 2.215 | 15.922 |
+|  | Both | 1.950 (+1.020) | 60.351 (+35.123) | 0.356 / 3.763 | 19.571 |
+
+For comparison, the Swift control used 8.178, 20.389 and 24.297 CPU
+ms/s for refills in the same format order. Retry kept the object
+renderer running for about 77 additional seconds per track. Its extra
+decoder cost was substantially larger than the cost of the checks.
+
+Across **all** clean and damaged calls, the largest Bedhold CPU time was
+0.571 ms on a short DD+ 9.1.6 copy with both options. The longest elapsed
+call was 111.736 ms with retry on clean DD+ 9.1.6. In that run no Bedhold
+call used more than 0.135 ms of thread CPU. The longest decoder refill
+took 320.381 ms elapsed. On damaged inputs the longest elapsed times
+were 50.202 ms for Bedhold and 245.591 ms for a refill. Timing includes
+clock overhead. Elapsed time includes time off CPU on a shared Mac.
+These observations give no upper bound on latency.
+
+### Reproduce the stream tests
+
+Use a disposable Vespertine checkout at `13fac353` named `vt` alongside
+`bedhold`. This run used Swift 6.4 on arm64 macOS. Supply the player's
+local codec frameworks, its two JOC fixtures and the separate 546,456-byte
+TrueHD scene. The trial fails if the scene is missing or its digest differs
+from `TrueHDScene.swift`. Keep the scene outside both repositories.
+
+Run in a shell already isolated from audio devices. The environment
+variables alone do not block device access. The isolation test must
+report an empty device list. The commands below use the same release
+configuration and separate standard output from compiler diagnostics.
+
+```sh
+set -eu
+export VESPERTINE_TRUEHD_SCENE="$PWD/authored-scene.mlp"
+export VT_SIM=1 VESPERTINE_CI_NO_AUDIO=1
+kit=vt/Packages/VespertineKit
+trial=bedhold/bench/vespertine
+set -- --package-path "$kit" -c release -Xswiftc -enable-testing \
+  --scratch-path "$PWD/build" -j 4 --build-system native -debug-info-format none --disable-sandbox
+swift build "$@" --build-tests
+for suite in CIAudioIsolationTests SceneRecoveryTests TrueHD JOC
+do
+  swift test "$@" --skip-build --filter "$suite"
+done
+python3 "$trial/stage.py" "$kit" sh -ec '
+  swift build "$@" --build-tests
+  swift test "$@" --skip-build --filter BedholdStreamTests/short > short.log
+  for pass in 1 2 3
+  do
+    swift test "$@" --skip-build --filter BedholdStreamTests/long > "long$pass.log"
+  done
+' trial "$@"
+python3 "$trial/report.py" short.log long1.log long2.log long3.log
+```
+
+[The staging script](../bench/vespertine/stage.py) temporarily adds a C
+target and a test target to the package and restores the manifest on
+exit. It compiles the private packet loops from that checkout, including
+integrity checks, fresh decoder creation, delayed JOC output and the
+final drain. [The test](../bench/vespertine/StreamTests.swift) uses the
+player's own channel decoder and speaker routing. The Swift recovery
+control is checked against a separate read through the player's normal
+decoders. The four other runs link the C source directly so they test
+the actual options and exact 6,624-frame decisions. In TrueHD, units
+consumed before the fresh renderer can produce audio play on channels.
+The test marks `BH_FRESH` at the start of renderable audio and checks the
+two-second limit from opening the renderer. This adapter covers these
+intact beds and continuous clocks only.
+
+`BedholdStreamTests.short` repeats the byte flips in
+`SceneRecoveryTests.trueHD` and `.joc`, including the evolution fields
+and distinct flips in the same packet. `BedholdStreamTests.long` uses
+`SceneLongTests.long` and the combined five-fault plan from `.damage`.
+It concatenates 90 TrueHD scenes or 225 copies of each DD+ fixture.
+Flip bit zero of the last byte of the packet at each of 8%, 30%, 52%,
+74% and 93% of the packet count, rounding the index down. Each track
+has 8,640,000 frames. The loudness test uses the player's continuous
+K-weighting, speaker weights and loudness gates over 18 consecutive
+ten-second windows. It reports absolute differences from the corresponding
+clean object render. The synthetic comparison above uses a different meter.
+
+Full object time excludes both 240-frame fades. For each return compare
+every interleaved float's bits with the clean render from the end of the
+return fade up to the next outgoing fade or the end of the track. Also
+check the fresh renderer's samples from the return point through the
+decision, including those under the fade. These tests can detect a wrong
+return on these inputs. They cannot establish audibility or performance
+on a full song with changing dynamics.
