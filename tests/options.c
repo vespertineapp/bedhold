@@ -12,7 +12,8 @@
 } } while (0)
 
 enum { FRAMES = 6 * BH_RATE };
-static float bed[2 * FRAMES], scene[2 * FRAMES], out[2 * FRAMES];
+enum { SAMPLES = 4 * BH_RATE * BH_MAX_CHANNELS };
+static float bed[SAMPLES], scene[SAMPLES], out[SAMPLES];
 static bh *track;
 static bh_status s;
 static size_t block, width;
@@ -300,6 +301,73 @@ static void confidence(void)
     }
 }
 
+static uint32_t state = 123;
+static uint32_t draw(void)
+{
+    state = state * 1664525u + 1013904223u;
+    return state;
+}
+
+/* Compare one aligned timeline to arbitrary partitions and catch-up calls
+ * with identical event positions and lag always in budget. */
+static void span(bh_event event, size_t count, bool split)
+{
+    if (!split) {
+        feed(event, count);
+        return;
+    }
+    feed(event, 0);
+    while (count) {
+        size_t n = 1 + draw() % BH_MAX_BLOCK;
+        if (n > count) n = count;
+        size_t from = (size_t)s.received;
+        if (draw() & 256) {
+            push(BH_WAIT, n, 0, 0);
+            push(BH_AUDIO, 0, from, n);
+        } else {
+            push(BH_AUDIO, n, from, n);
+        }
+        count -= n;
+    }
+}
+
+static void properties(void)
+{
+    static float reference[SAMPLES];
+    for (size_t c = 1; c <= BH_MAX_CHANNELS; ++c) {
+        for (size_t k = 0; k < 4 * BH_RATE * c; ++k) {
+            bool soft = k / c < TRAIN / 2 || k / c >= TRAIN;
+            bed[k] = (float)((int)(draw() >> 16) - 32768) / (soft ? 1048576 : 131072);
+            scene[k] = bed[k] * (soft ? 1.05f : 0.95f);
+        }
+        scene[0] = -0.0f;
+        int lfe = c == 1 ? -1 : (int)(draw() % c);
+        start(BH_FOLLOW | BH_RETRY, c, lfe, BH_MAX_BLOCK);
+        span(BH_AUDIO, TRAIN, true);
+        finish();
+        CHECK(!memcmp(scene, out, TRAIN * c * sizeof(float)));
+        for (int split = 0; split <= 1; ++split) {
+            start(BH_FOLLOW | BH_RETRY, c, lfe, BH_MAX_BLOCK);
+            span(BH_AUDIO, TRAIN, split);
+            feed(BH_FAULT, 12345);
+            float g = s.gain;
+            span(BH_FRESH, BH_DWELL, split);
+            CHECK(s.gain > g);
+            span(BH_SYNC, BH_WINDOW + 5001, split);
+            CHECK(s.mode == BH_OBJECTS && s.object_start == TRAIN + 12345 + BH_DWELL);
+            feed(BH_FAULT, 0);
+            size_t again = (size_t)s.received;
+            span(BH_FRESH, BH_COOLDOWN, split);
+            span(BH_SYNC, BH_WINDOW + 123, split);
+            CHECK(s.mode == BH_OBJECTS && s.object_start == again + BH_COOLDOWN);
+            finish();
+            size_t bytes = (size_t)s.released * c * sizeof(float);
+            if (split) CHECK(!memcmp(out, reference, bytes));
+            else memcpy(reference, out, bytes);
+        }
+    }
+}
+
 int main(void)
 {
     bh *unchanged = NULL;
@@ -313,6 +381,7 @@ int main(void)
     levels(false);
     levels(true);
     confidence();
+    properties();
     puts("PASS: opt-in policies, sample boundaries and delayed returns");
     return 0;
 }
