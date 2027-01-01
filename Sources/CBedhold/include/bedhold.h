@@ -58,6 +58,9 @@ typedef struct {
 /* One instance per timeline, used serially. lfe is a zero-based channel or -1.
  * Creation reserves all storage. Destroy accepts NULL. */
 bh_error bh_create(bh **instance, int channels, int lfe);
+/* Multiple discrete LFE feeds. Bit i marks interleaved channel i to omit
+ * from the return energy check. Bits outside the layout are invalid. */
+bh_error bh_create_with_lfe_mask(bh **instance, int channels, uint32_t lfe_mask);
 void bh_destroy(bh *instance);
 bh_error bh_get_status(const bh *instance, bh_status *status);
 

@@ -252,6 +252,52 @@ static void partitions(void)
     }
 }
 
+/* A 22.2 carrier with two LFE columns. Both must play through the fades,
+ * but a different bass level alone must not veto a return to the scene. */
+static void two_lfe(void)
+{
+    bh *invalid = NULL;
+    CHECK(bh_create_with_lfe_mask(NULL, 24, 3) == BH_ARGUMENT);
+    CHECK(bh_create_with_lfe_mask(&invalid, 32, 0) == BH_RANGE);
+    CHECK(bh_create_with_lfe_mask(&invalid, 0, 0) == BH_RANGE);
+    CHECK(bh_create_with_lfe_mask(&invalid, 24, UINT32_C(1) << 24) == BH_RANGE);
+    CHECK(!invalid);
+    const size_t chunks[] = {1, 239, 240, 241, 1536, 4096};
+    for (size_t k = 0; k < sizeof chunks / sizeof *chunks; ++k) {
+        channels = 24;
+        block = chunks[k];
+        size_t second = k % 2 ? 23 : 1; /* also test a remapped last slot */
+        pattern(FRAMES * channels, 1.5f);
+        for (size_t f = BACK; f < BACK + BH_WINDOW; ++f) {
+            scene[f * channels] = 4;
+            scene[f * channels + second] = -3;
+        }
+        for (int both = 0; both < 2; ++both) {
+            uint32_t mask = 1 | (both ? UINT32_C(1) << second : 0);
+            CHECK(bh_create_with_lfe_mask(&b, (int)channels, mask) == BH_OK);
+            CHECK(bh_get_status(b, &s) == BH_OK);
+            feed(BH_AUDIO, HIT);
+            feed(BH_FAULT, NEW - HIT);
+            CHECK(s.gain == 1.5f && s.bed_start == HIT);
+            feed(BH_FRESH, BH_DWELL);
+            feed(BH_SYNC, BH_WINDOW - 1);
+            CHECK(s.mode == BH_VERIFYING && s.released == BACK);
+            feed(BH_AUDIO, 1);
+            CHECK(s.mode == (both ? BH_OBJECTS : BH_CHANNELS));
+            finish();
+            CHECK(s.object_start == (both ? BACK : BH_NONE));
+            for (size_t f = BACK; f < BACK + BH_WINDOW; ++f) {
+                for (size_t c = 0; c < channels; ++c) {
+                    size_t i = f * channels + c;
+                    float y = bed[i] * 1.5f;
+                    if (both) y = f < BACK + BH_FADE ? mix(y, scene[i], f - BACK, BH_FADE) : scene[i];
+                    CHECK(result[i] == y);
+                }
+            }
+        }
+    }
+}
+
 static void verification(void)
 {
     const struct { float db; int accept; } levels[] = {
@@ -473,11 +519,12 @@ int main(void)
     latency();
     partitions();
     verification();
+    two_lfe();
     quiet();
     budgets();
     full_window();
     catch_up();
     errors();
-    printf("PASS: 11 groups, %zu timelines, 1..24 channels, every block size 1..4096\n", timelines);
+    printf("PASS: 12 groups, %zu timelines, 1..24 channels, every block size 1..4096\n", timelines);
     return 0;
 }

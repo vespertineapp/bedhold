@@ -69,11 +69,17 @@ public final class Bedhold {
     }
 
     /// LFE is a zero-based index. Omit it for a layout without LFE.
-    public init(channels: Int, lfe: Int? = nil) throws {
+    public convenience init(channels: Int, lfe: Int? = nil) throws {
         guard (1...Int(BH_MAX_CHANNELS)).contains(channels),
               lfe.map({ (0..<channels).contains($0) }) ?? true else { throw Failure.range }
+        try self.init(channels: channels, lfeMask: lfe.map { UInt32(1) << $0 } ?? 0)
+    }
+
+    /// Set bit i for each discrete LFE feed at interleaved column i.
+    public init(channels: Int, lfeMask: UInt32) throws {
+        guard (1...Int(BH_MAX_CHANNELS)).contains(channels) else { throw Failure.range }
         var p: OpaquePointer?
-        try Failure.check(bh_create(&p, Int32(channels), Int32(lfe ?? -1)))
+        try Failure.check(bh_create_with_lfe_mask(&p, Int32(channels), lfeMask))
         guard let p else { throw Failure.memory }
         handle = p
         self.channels = channels

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Added a channel mask for layouts with several LFE feeds. The return check
+  ignores every marked feed and preserves channel order in the output.
+
 ## 0.1.0 (2026-12-31)
 
 - Added the 48 kHz C11 library for one to 24 channels, with a five-millisecond

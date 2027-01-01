@@ -47,6 +47,27 @@ final class BedholdTests: XCTestCase {
         XCTAssertEqual(output[0], -0.25)
     }
 
+    func testTwoLFEFeeds() throws {
+        XCTAssertThrowsError(try Bedhold(channels: 24, lfeMask: 1 << 24)) {
+            XCTAssertEqual($0 as? Bedhold.Failure, .range)
+        }
+        let b = try Bedhold(channels: 3, lfeMask: 0b101)
+        output = [Float](repeating: 0, count: Bedhold.maxOutputFrames * 3)
+        let bed = [Float](repeating: 0.25, count: 1536 * 3)
+        var scene = bed
+        for i in stride(from: 0, to: scene.count, by: 3) {
+            scene[i] = 1
+            scene[i + 2] = -1
+        }
+        _ = try run(b, .fault)
+        for i in 0..<9 {
+            _ = try run(b, i == 0 ? .fresh : (i == 4 ? .sync : .audio), bed, scene)
+        }
+        XCTAssertEqual(b.status.objectStart, 6144)
+        XCTAssertEqual(try run(b, .end), 240)
+        XCTAssertEqual(Array(output.prefix(3)), [1, 0.25, -1])
+    }
+
     func testInvalidInputsDoNotAdvance() throws {
         XCTAssertThrowsError(try Bedhold(channels: Int.max))
         XCTAssertThrowsError(try Bedhold(channels: 1, lfe: -1))
