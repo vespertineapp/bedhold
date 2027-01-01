@@ -16,7 +16,7 @@ def require(condition, message):
 
 
 def signature(row):
-    return {**row, "trace": {k: v for k, v in row["trace"].items() if k not in ("refill", "core")}}
+    return {**row, "trace": {k: v for k, v in row["trace"].items() if k not in ("refill", "core", "bedRender")}}
 
 
 for path in sys.argv[1:]:
@@ -31,7 +31,7 @@ for path in sys.argv[1:]:
         runs.append(data)
 
 expected = {(src, name, m) for src, n in sources.items() for m in modes
-            for name in ["long0", "long1"] + [f"short{i}" for i in range(n + 1)]}
+            for name in ["long0", "long1", "long2", "long3"] + [f"short{i}" for i in range(n + 1)]}
 require(set(rows) == expected, f"missing {len(expected - set(rows))}, extra {len(set(rows) - expected)}")
 for key, runs in rows.items():
     src, name, m = key
@@ -39,10 +39,14 @@ for key, runs in rows.items():
     t = r["trace"]
     require(r["damage"] == rows[src, name, "player"][0]["damage"], f"damage differs for {key}")
     clean = name in ("short0", "long0")
-    require(len(r["damage"]) == (0 if clean else 5 if name == "long1" else 1), f"bad fault count for {key}")
+    require(len(r["damage"]) == (0 if clean else 5 if name.startswith("long") else 1), f"bad fault count for {key}")
     require(bool(t["bed"]) != clean, f"unexpected bed transition for {key}")
     if not r["damage"] or m == "player":
         require(r["controlDifferences"] == 0, f"control mismatch for {key}")
+    if name.startswith("short") and m == "retry":
+        off = rows[src, name, "off"][0]
+        require(t["back"] == off["trace"]["back"] and r["fullObjectFrames"] == off["fullObjectFrames"]
+                and r["pcmSHA256"] == off["pcmSHA256"], f"initial recovery changed for {key}")
     if name.startswith("long"):
         require(r["frames"] == 8640000 and len(r["errorsLU"]) == 18, f"bad duration for {key}")
     require(len(t["back"]) == len(t["candidateMismatch"]) == len(r["mismatches"]), f"incomplete check for {key}")
@@ -80,13 +84,14 @@ for (src, name, m), runs in rows.items():
         if before != after:
             print(src, name, runs[0]["damage"][0]["packet"], before, after)
 
-print("Long damage: source mode returns full_s mean_LU max_LU wrong return_frames mismatch_vs_player")
-for src in sources:
-    for m in modes:
-        r = rows[src, "long1", m][0]
-        back = r["trace"]["back"]
-        print(src, m, len(back), "%.6f %.6f %.6f" % (r["fullObjectFrames"] / 48000,
-              mean(r["errorsLU"]), max(r["errorsLU"])), wrong(r), back, r["controlDifferences"])
+for layout in ("long1", "long2", "long3"):
+    print(layout, "source mode returns full_s mean_LU max_LU wrong return_frames mismatch_vs_player")
+    for src in sources:
+        for m in modes:
+            r = rows[src, layout, m][0]
+            back = r["trace"]["back"]
+            print(src, m, len(back), "%.6f %.6f %.6f" % (r["fullObjectFrames"] / 48000,
+                  mean(r["errorsLU"]), max(r["errorsLU"])), wrong(r), back, r["controlDifferences"])
 
 print("Long damage: source mode repeats core_CPU_ms/s refill_CPU_ms/s core_max_wall_ms core_max_CPU_ms refill_max_wall_ms")
 for src in sources:

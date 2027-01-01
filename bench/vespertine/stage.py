@@ -31,9 +31,15 @@ def generate(kit):
         "// INSERT JOC": between(joc, "    private func packet()", "    func seek(to frame:"),
     }
     text = (here / "StreamTests.swift").read_text()
+    # Time calls in the packet loops only. Leave setup and teardown alone.
     for mark, fragment in loops.items():
+        for call in ("vthd_open()", "vthd_close(handle)", "vjoc_open_scene(sceneLayout.wide)", "vjoc_close(handle)",
+                     "vthd_push(handle, unit, Int32(unit.count), &objects, 40)",
+                     "vjoc_push(handle, $0.baseAddress, Int32($0.count), &objects, 4096)"):
+            fragment = fragment.replace(call, f"recovery.render({call})")
         assert text.count(mark) == 1
         text = text.replace(mark, fragment)
+    assert text.count("recovery.render(") == 6
     return text.replace("samples = recovery.waiting()", "samples = try recovery.waiting()")
 
 

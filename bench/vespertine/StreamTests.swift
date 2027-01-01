@@ -3,6 +3,7 @@
 import AVFAudio
 import CBedholdTrial
 import CVespertineDTS
+import CryptoKit
 import Darwin
 import Foundation
 import SFBAudioEngine
@@ -49,6 +50,8 @@ private struct Trace: Encodable {
     var failed = 0
     var checked = 0
     var candidateMismatch: [Int] = []
+    var interruptedPairs: [Int] = []
+    var bedRender = Cost()
     var core = Cost()
     var refill = Cost()
 }
@@ -94,8 +97,20 @@ private final class Probe {
     var waitingForAudio: Bool { track == nil ? native.waitingForAudio : fresh }
     var canTry: Bool {
         if track == nil { return native.canTry }
-        return state.mode == BH_CHANNELS && !fresh && state.attempts < 3
-            && (state.object_start == .max || mode.flags & UInt32(BH_RETRY) != 0)
+        guard state.mode == BH_CHANNELS, !fresh, state.attempts < 3 else { return false }
+        if mode.flags & UInt32(BH_RETRY) == 0 { return state.object_start == .max }
+        let loss = state.final_bed == .max ? state.bed_start : state.final_bed
+        return state.attempts == 0 || state.released - loss >= UInt64(BH_COOLDOWN - BH_DWELL)
+    }
+
+    // The staged loops wrap only the object codec calls. Include opening
+    // the candidate and retiring the previous handle while on channels.
+    func render<T>(_ operation: @autoclosure () -> T) -> T {
+        guard onBed else { return operation() }
+        let start = SceneLongTests.threadCPU()
+        let wall = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+        defer { trace.bedRender.add(start, wall) }
+        return operation()
     }
 
     func enqueue(_ bytes: [UInt8], frames: Int, gap: Int) throws {
@@ -146,6 +161,12 @@ private final class Probe {
             guard received - trace.fresh.last! <= 96_000 else { throw DTSError.decoding }
             if !end && trace.audio.count < trace.fresh.count {
                 trace.audio.append(received - pending)
+            }
+            if frames == nil {
+                // Pairs already held before an integrity failure, excluding renderer lag.
+                let held = track == nil ? trace.checked :
+                    Int(state.received - state.released) - (received - pending - trace.audio.last! - produced)
+                trace.interruptedPairs.append(held)
             }
             // Observe the player's actual whole-packet check for the failure census.
             if track == nil && produced >= 6144 && (trace.checked > 0 || restart) && n > 0 {
@@ -294,6 +315,7 @@ private struct Result: Encodable {
     let mismatches: [Int]
     let controlDifferences: Int
     let errorsLU: [Double]
+    let pcmSHA256: String
 }
 
 @Suite(.serialized)
@@ -386,10 +408,10 @@ struct BedholdStreamTests {
         var differences = 0
         for i in pcm.indices where pcm[i].bitPattern != control[i].bitPattern { differences += 1 }
         if damage.isEmpty || mode == .player { #expect(differences == 0) }
-        if mode == .player || mode == .off {
+        if mode == .player || name.hasPrefix("short") && mode == .off {
             #expect(falls.first == marks.bedStart.map(Int.init))
-            #expect(returns.first == marks.objectStart.map(Int.init))
-            #expect(falls.dropFirst().first == marks.finalBed.map(Int.init))
+            #expect(returns.last == marks.objectStart.map(Int.init))
+            #expect(falls.dropFirst().last == marks.finalBed.map(Int.init))
         }
         let initial = falls.first.map { $0 - 240 } ?? frames
         var recovered: [Int] = [], mismatches: [Int] = []
@@ -405,10 +427,15 @@ struct BedholdStreamTests {
         }
         var errors: [Double] = []
         if !refLU.isEmpty { errors = zip(try levels(pcm, input), refLU).map { abs($0 - $1) } }
+        if name == "long3" {
+            let held = try #require(trace.interruptedPairs.first)
+            #expect(held > 0 && held < 6624)
+        }
+        let digest = pcm.withUnsafeBytes { SHA256.hash(data: $0) }
         let row = Result(source: input.name, name: name, mode: mode.rawValue, damage: damage,
                          frames: frames, trace: trace, fullObjectFrames: initial + recovered.reduce(0, +),
                          recoveredFrames: recovered, mismatches: mismatches, controlDifferences: differences,
-                         errorsLU: errors)
+                         errorsLU: errors, pcmSHA256: digest.map { String(format: "%02x", $0) }.joined())
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         print("STREAM " + String(decoding: try encoder.encode(row), as: UTF8.self))
@@ -440,7 +467,13 @@ struct BedholdStreamTests {
         let five = [0.08, 0.30, 0.52, 0.74, 0.93].map {
             Damage(packet: Int(Double(ends.count * track.copies) * $0), fromEnd: 1, bit: 0)
         }
-        let plans: [[Damage]] = long ? [[], five] : [[]] + faults(input).map { [$0] }
+        // Another hit during cooldown, then over a minute of clean packets.
+        func hit(_ packet: Int) -> Damage { Damage(packet: packet, fromEnd: 1, bit: 0) }
+        let step = input.unit == nil ? 300 : 8
+        let close = [five[0], five[1], hit(five[1].packet + step), five[3], five[4]]
+        // Corrupt a packet inside the opening check, before any fade can escape.
+        let interrupted = [five[0], hit(input.unit == nil ? 17_762 : 459), five[1], five[2], five[3]]
+        let plans: [[Damage]] = long ? [[], five, close, interrupted] : [[]] + faults(input).map { [$0] }
         for (index, plan) in plans.enumerated() {
             let name = (long ? "long" : "short") + String(index)
             var data = track.data
