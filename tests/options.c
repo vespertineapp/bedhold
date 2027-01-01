@@ -58,7 +58,7 @@ static void finish(void)
 
 static float fade(float a, float b, size_t frame)
 {
-    float t = (float)(frame + 1) / BH_FADE;
+    float t = (float)(frame + 1) / (float)BH_FADE;
     return a * (1 - t) + b * t;
 }
 
@@ -291,7 +291,7 @@ static void levels(bool up)
             double g = out[f] / bed[f];
             if (f < TRAIN + TICK) CHECK(g == anchor);
             CHECK(g >= 0.5 && g <= 2 && (up ? g >= prev : g <= prev));
-            CHECK(fabs(20 * log10(g / prev)) <= 0.5 / BH_RATE + 0.0000011);
+            CHECK(fabs(20 * log10(g / prev)) <= 0.5 / (double)BH_RATE + 0.0000011);
             CHECK(fabs(20 * log10(g / anchor)) < 0.750001);
             prev = g;
         }

@@ -1,6 +1,6 @@
 # What was measured
 
-[Reproduce the plot](#four-seconds-of-synthetic-pcm) · [Cost and storage](#cost-and-storage) · [Library tests](#library-tests) · [Vespertine](#measurements-in-vespertine)
+[Reproduce the plot](#four-seconds-of-synthetic-pcm) · [Synthetic comparison](#synthetic-comparison) · [Cost and storage](#cost-and-storage) · [Library tests](#library-tests) · [Vespertine](#measurements-in-vespertine)
 
 ## Four seconds of synthetic PCM
 
@@ -36,9 +36,88 @@ weight** against the ramp within 0.005, allowing for PCM16 rounding.
 It also checks both handoff positions, the scaled bed and the unchanged
 scene outside the fades. This fit depends on this particular signal.
 
+## Synthetic comparison
+
+[All results](comparison.md) · [PCM and scoring](../bench/recovery.c) · [Report](../tools/compare.py)
+
+Run `make -s CC=clang compare` and compare `build/comparison.md` with
+the checked-in report. The same stereo inputs run through the original
+constructor, each option alone and both together. The report checks the
+aggregate improvements and that the two options isolate as expected on
+these signals. This is a development set. The cases helped select the
+policies and do not predict the success rate on other tracks.
+
+With the original commit available locally, also build that version in
+isolation. The report checks its rows, including a checksum over every
+output sample, against the current default on the same host. All 25 rows
+matched on arm64 macOS with Apple Clang 21 and contraction disabled.
+
+```sh
+mkdir -p build/baseline
+git show be9a1f0:Sources/CBedhold/bedhold.c > build/baseline/bedhold.c
+git show be9a1f0:Sources/CBedhold/include/bedhold.h > build/baseline/bedhold.h
+clang -O2 -std=c11 -ffp-contract=off -DORIGINAL -Ibuild/baseline \
+    bench/recovery.c build/baseline/bedhold.c -lm -o build/baseline/run
+make -s CC=clang compare ORIGINAL=build/baseline/run
+cmp build/comparison.md docs/comparison.md
+```
+
+### Return opportunities
+
+Start each track with a second of healthy pairs. Offer one fresh renderer
+50 ms after each fault. Mark a restart at 178 ms and every 160 ms after
+that, except in the single-marker test. Five tracks have faults three
+seconds apart, five per track. The second and third returns start no
+sooner than 1.138 seconds after loss on this grid. The budget prevents a
+fourth or fifth return. The full scene count excludes both fades.
+
+Across these tracks, 5 of 25 losses recovered with the default policy
+and 15 of 25 with retries. Three separate single-fault tests raise the
+clean scene by 2.1 dB through the first comparison. All three recovered
+at the next marker with retries. None did with the default. Independent
+noise took an extra 160 ms and lost its return altogether with only
+one marker. A gap of 2.1 dB that persisted never passed. Inversion and
+a 9 kHz replacement failed the extra checks. Both policies accepted
+a 750 Hz replacement for 500 Hz. These are deliberate counterexamples
+to the idea that a level test can establish integrity.
+
+### Bed-only level error
+
+Train on two five-second sections, A and B, then lose the scene at ten
+seconds and supply only the bed for thirty seconds. Repeat the sections
+in the order B, B, A, A, B, B. The fast case alternates every 250 ms.
+The nominal scene gains relative to the bed are −0.65 and +0.65 dB.
+One control stays at +1 dB and another swaps the two gains after loss.
+The moving source pans with equal power. The speech-like source uses a
+voiced harmonic sum and a changing envelope. The independent noise
+streams share amplitude changes but use separate samples.
+
+Filter the actual output and the clean scene continuously from frame
+zero with the 48 kHz K-weighting filters in
+[ITU-R BS.1770-5, Annex 1, Tables 1 and 2](https://www.itu.int/rec/R-REC-BS.1770-5-202311-I/).
+Check the meter with a 997 Hz full-scale sine on one channel, within
+0.01 of −3.01 LKFS. For ten-second windows starting every second from
+10 through 30 seconds, sum the filtered squares over time and both
+channels. Report `abs(10 log10(output energy / clean energy))` in LU.
+This is an ungated level difference. No integrated loudness gate or
+speaker layout assumptions beyond stereo enter the calculation. The
+189 windows overlap and are not independent observations.
+
+Mean absolute error fell from 0.281 to 0.200 LU and peak error from
+1.244 to 0.987 LU across all nine cases. There was no useful change
+for indistinguishable bed sections. Reversing the relationship made the
+peak worse, from 0.698 to 0.987 LU. The bed alone contained no warning.
+
+**Rejected design.** Aiming at the full learned ratio with a 1 dB cap
+and the same 0.5 dB/s slew gave a mean of 0.242 LU and a peak of
+1.260 LU. The reversal made that peak larger than the frozen baseline,
+and fast changes raised the peak from 0.268 to 0.286 LU. The midpoint
+and a narrower 0.75 dB cap reduced this risk. The [method](method.md#following-the-bed)
+explains the remaining limit.
+
 ## Cost and storage
 
-Measured on a Mac mini with Apple M5 Pro, 64 GB, arm64 macOS 27.2.1,
+The 0.1.0 release was measured on a Mac mini with Apple M5 Pro, 64 GB, arm64 macOS 27.2.1,
 Apple Clang 21.0.0 (clang-2100.3.34.2), `-O2 -ffp-contract=off`. Run
 `make -j 4 CC=clang bench` to repeat the [benchmark](../bench/bench.c).
 Use a clean build when changing compilers.
@@ -61,25 +140,47 @@ These are steady costs on one shared Mac. They say little about the worst
 call, particularly when a check releases thousands of frames at once.
 
 The single allocation requests `sizeof(bh) + 2 × 10720 × channels × sizeof(float)`.
-Here the handle occupies 136 bytes and each sample four. The program prints
+In 0.1.0 the handle occupied 136 bytes and each sample four. The program prints
 ring bytes on every platform and the allocator’s rounded `malloc_size` on
 macOS. These figures exclude caller buffers, allocator bookkeeping and the
 rest of the process. At 12 channels, a separate full-size output buffer
 takes another 711,168 bytes.
 
+The current handle occupies 432 bytes on arm64, including 296 bytes for
+the level estimator even with both options off. The rings and public
+status size are unchanged. Run `build/bench` and `build/bench --both`
+after `make bench`. Here are process CPU milliseconds per second of audio
+in a separate run on a shared arm64 Mac, Apple Clang 21, same flags.
+Each cell is the median of three invocations of the benchmark above,
+in the order original, current default, both. Timing varies with load.
+These loops do not exercise the extra work at a verification decision.
+
+| Channels | Original objects / bed | Default objects / bed | Both objects / bed |
+| ---: | ---: | ---: | ---: |
+| 2 | 0.591 / 0.365 | 0.625 / 0.377 | 0.850 / 0.665 |
+| 8 | 1.198 / 0.894 | 1.159 / 0.900 | 1.980 / 1.584 |
+| 12 | 1.644 / 1.207 | 1.650 / 1.079 | 2.824 / 2.127 |
+| 16 | 2.009 / 1.352 | 1.996 / 1.389 | 3.549 / 2.586 |
+
 ## Library tests
 
-Only synthetic PCM was used to test Bedhold. On the Mac above, the
+Only synthetic PCM was used to test Bedhold. The
 [C suite](../tests/test.c) ran 4,825 timelines. It covers all 4,096 allowed
 nonempty block sizes in mono and eight block sizes on each other layout
 through 24 channels for the same fault, return and later fault. The
 [WAV checks](../tests/wav.py) cover 39 cases. The [stateful test](../tests/fuzz.c)
 uses 512 repeatable seeds, 41,472 calls, 12,362 rejected calls and 424
-returns. See [Contributing](../CONTRIBUTING.md) for the commands.
+returns with the default policy. Another 128 seeds with both options
+cover 20,608 calls, 5,549 rejected calls and 186 returns, including 62
+later returns. A second instance sees only accepted calls. Its samples
+and status must agree with the original through the drain. The
+[option tests](../tests/options.c) compare aligned runs to randomly split
+ones with delayed rendering on all 24 layouts. See
+[Contributing](../CONTRIBUTING.md) for the commands.
 
 Run `sh tools/coverage.sh` with Clang, llvm-profdata and llvm-cov.
-For `bedhold.c` alone, the C suite with Apple LLVM 21 covered 182/182
-lines, 12/12 functions and 177/180 branch outcomes (98.33%).
+For `bedhold.c` alone, the default and option suites with Apple LLVM 21
+covered 283/283 lines, 15/15 functions and 249/252 branch outcomes (98.81%).
 `build/coverage/branches.txt` shows each outcome. The unexercised paths
 are the allocation-size overflow guard (unreachable for a valid layout
 on this machine), allocation failure (no forced failure), and reaching
