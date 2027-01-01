@@ -3,8 +3,8 @@
 When the data that places sounds around a room is damaged, the same
 stream may still carry an intact channel mix, the **bed**.
 Bedhold fades to that mix at the same sample position, using a gain
-measured before the fault, and can fade back once after checking a fresh
-render. It was made for [Vespertine](https://vespertineapp.com), the free
+measured before the fault. By default it can fade back once after checking a
+fresh render. It was made for [Vespertine](https://vespertineapp.com), the free
 Mac music player, where it arrives in version 1.5.
 
 ![The decoder supplies a rendered scene and the channel bed. Bedhold pairs the two mixes and sends one output to the speakers.](docs/images/path.svg)
@@ -111,6 +111,27 @@ try output.withUnsafeMutableBufferPointer { out in
 For longer streams, see the [worked player loop](docs/integration.md#a-decode-loop)
 and the [C++ playhead example](examples/playhead.cpp).
 
+## Optional retries and gain adjustment
+
+Use `bh_create_with_options(&track, 2, -1, BH_RETRY | BH_FOLLOW)` or
+`try Bedhold(channels: 2, options: [.retry, .follow])`. You can enable
+either option alone. The original constructors keep the original behavior.
+
+- **Retry** allows a new renderer after a later fault. The same three
+  charged attempts cover the whole track. Allow at least a second on
+  channels after losing a returned scene. Keep sending intact restart
+  markers. Some comparisons need a second complete window.
+- **Follow** learns which gain ratios recur at different bed levels and
+  frequencies. It can move up to 0.75 dB from the frozen estimate, at
+  most 0.5 dB per second on channels, subject to float rounding.
+
+On five [synthetic tracks](docs/comparison.md), returns rose from 5 to
+15 across 25 faults. In nine separate bed-only tests, mean absolute
+ten-second level error fell from 0.281 to 0.200 LU. A changed relationship
+between the mixes made one test worse. A single restart could also be
+insufficient. See the [method](docs/method.md#optional-policies) and
+[player changes](docs/integration.md#using-the-options) before opting in.
+
 ## Guarantees and tests
 
 | With valid input | Check |
@@ -119,7 +140,7 @@ and the [C++ playhead example](examples/playhead.cpp).
 | A fault preserves source positions, with up to 5 ms of fade and a bed gain of 0.5–2. | [Fade samples](tests/test.c#L76) · [Gain limits](tests/test.c#L101) |
 | Splitting the same aligned timeline into different blocks preserves samples. | [All block sizes in mono](tests/test.c#L231) |
 | A return requires a complete level check. A quiet comparison can defer it. | [Acceptance boundaries](tests/test.c#L255) · [Quiet windows](tests/test.c#L304) |
-| A late candidate cannot slip through, and a fault after a return stays on channels. | [Full rings](tests/test.c#L364) · [Two faults](tests/test.c#L231) |
+| A late candidate cannot slip through. By default a fault after a return stays on channels. A retry requires a new renderer and another full check. | [Full rings](tests/test.c#L364) · [Two faults](tests/test.c#L231) · [Optional policies](tests/options.c) |
 | Rejected calls leave the timeline unchanged. | [Invalid inputs](tests/test.c#L418) · [Stateful fuzzing](tests/fuzz.c) |
 
 ## Limits

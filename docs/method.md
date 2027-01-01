@@ -125,3 +125,124 @@ optimal fade, threshold or delay.
 
 A refund means three is a limit on **charged** attempts. A long quiet track
 can start more renderers. The player can choose to stop trying sooner.
+
+## Optional policies
+
+The rules above describe the original constructors. The two
+[options](api.md#ownership) work independently. Neither changes the rings,
+the fade lengths or the order in which frames leave the queue.
+
+### Later returns and uncertain comparisons
+
+With `BH_RETRY`, a fault in a returned scene still sends playback to the
+bed immediately. The old renderer cannot authorize a return. A player
+must supply a new `BH_FRESH`, the full warm-up and a new intact `BH_SYNC`.
+The restart's source position must be at least 48,000 frames past the
+fault. Time spent on the bed before starting the renderer counts.
+Unmatched bed received in advance does not shorten this interval.
+
+This asymmetry limits switching without delaying a fault. Each accepted
+check has already secured 6,144 full scene frames between the two possible
+fades. After a loss the bed gets at least a second before another return.
+The three charged attempts cover the whole timeline. A success always
+costs one, so there can be at most three returns. The shortest sequence
+that changes the old limit starts with a fault at zero.
+
+```text
+FRESH + 6144 pairs, SYNC + 6624 pairs     return at 6144
+FAULT at 12768, FRESH + 47999 pairs
+SYNC + 1 pair                             too early, still on channels
+SYNC + 6624 pairs                         return at 60768
+```
+
+**Evidence.** Keep the window length fixed. Shortening it would spend
+the dwell or fade reserve. Holding two windows at once would exceed the
+queue budget. Instead, vary the number of complete windows and play the
+bed for every inconclusive one. Every successful fade starts at the
+marker of the window that actually passed. A sync during a window never
+restarts the check.
+
+For non-LFE samples, use the scaled bed `R` and fresh scene `S`. Let
+`Δ` subtract the previous frame of the same channel, omitting the first
+frame of each channel. Use the same energy sums `A`, `D` and floor `Q`
+as above.
+
+```text
+gap = abs(10 log10(A / D))
+rho = Σ(S R) / sqrt(A D)
+h(X) = 0.5 sqrt(Σ(ΔX)² / ΣX²)
+distance = abs(h(S) - h(R))
+```
+
+The normalized dot product can be small for legitimate changes in
+panning. Strong negative values warn of cancellation in the fade.
+The first difference gives a sinusoid of frequency `f` a relative weight
+near `abs(sin(π f / 48000))` after the factor of one half. This measures
+a broad shift toward higher frequencies. Many spectra give the same
+number. No channel positions can be inferred from it.
+
+Apply these checks in order.
+
+1. Keep the original quiet deferral and the rejection for a quiet reference
+   with a conspicuous scene or a silent candidate over an active reference.
+2. Reject the attempt if the gap exceeds 3 dB, `rho < −0.5`, or the
+   distance exceeds 0.25.
+3. If the gap exceeds 1.5 dB or `A ≤ Q`, release the bed and wait for a
+   new sync. A local mismatch gets another chance within the same two
+   seconds. It can never pass on its own.
+4. A pass needs confirmation if the smaller energy is at most `10Q`,
+   the gap exceeds 1 dB, `rho < 0.5`, or the distance exceeds 0.10.
+   Accept such a pass only if the previous complete comparison in this
+   attempt also passed. Otherwise release the bed and wait for a new sync.
+   A quiet window or a mismatch clears that evidence.
+5. Accept a stronger pass directly.
+
+The original timeout and projected lag checks apply throughout. A timeout
+refunds the attempt only if the last complete check was quiet. A later
+nonquiet deferral removes the refund. These thresholds are engineering
+choices. In the [controls](comparison.md), a wrong 750 Hz tone in place of
+500 Hz passed twice. Only the player can establish renderer integrity.
+
+### Following the bed
+
+With `BH_FOLLOW`, the cumulative frozen estimate at each fault remains
+the anchor. The extra estimator learns from **ordinary paired** frames
+only. It does not train on warm-up, checked windows or bed output.
+It discards partial intervals at a transition between objects and bed.
+
+For each 4,800-frame interval compute bed energy and `h(B)` above, omitting
+LFE. Divide energy by 4,800 times the full channel count for the level.
+Group the bed into six bins by two cuts in `h` (0.08 and 0.4) and one
+level cut (mean square 0.001). Equality goes to the higher bin. During
+object playback, skip intervals where either mix has mean square at most
+10⁻⁶. For the rest, keep the count, running mean and sum of squared
+deviations from the mean of the non-LFE energy ratio in dB.
+
+During bed playback, classify each completed interval from the bed alone.
+If the bed is too quiet, hold the current gain. If a bin has fewer than
+five observations or population standard deviation above 0.35 dB, move
+back toward the anchor. Otherwise let `a` be the anchor in dB and `m` the
+bin mean. Target the midpoint `(a + m) / 2`, limited to `a ± 0.75 dB`
+and to the original linear range 0.5–2. The next frame can start moving
+toward this target.
+
+The midpoint minimizes the larger distance to the two estimates. **If**
+the required gain in dB lies between them, the unclipped midpoint has
+error at most `abs(a − m) / 2`. Clipping and slew add at most their
+respective distances from the midpoint and the target. Outside that
+assumption there is no bound on error against a missing scene. For the
+same history and bed, a renderer could equally well have become louder
+or softer. What is bounded is the change from the anchor. Any interval
+of unweighted bed energy changes by at most 0.75 dB relative to its
+frozen version within one bed run, since each squared multiplier lies
+within the corresponding power bounds. This does not bound a filtered
+loudness difference from a different signal.
+
+On each emitted bed frame, clamp the target between the previous linear
+gain divided and multiplied by 1.00000119926. This is just under 0.5 dB
+per second at 48 kHz in double precision. Round to float for playback.
+A check uses the gain at the start of its window, constant through a
+successful return fade. If it fails, all withheld bed frames advance
+the estimator as they leave the queue. A later fault measures a new
+anchor and uses the ordinary fault fade. The slew limit applies within
+each bed run. No estimator reads the caller's block size.

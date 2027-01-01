@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Added optional retries after a later fault and extra checks for uncertain
+  matches. Three charged attempts still cover the whole track.
+- Added an independent option for small, slow bed gain changes using
+  ratios learned from healthy pairs. The original C and Swift constructors
+  keep their behavior.
+- Added a [synthetic comparison](docs/comparison.md), including cases
+  where each option does worse.
+
 ## 0.1.0 (2026-12-31)
 
 - Added the 48 kHz C11 library for one to 24 channels, with a five-millisecond

@@ -125,18 +125,40 @@ restart identified by the renderer. The demo can assume one after exactly
 6,144 pairs because it generated the entire signal. Keep flagging valid
 restarts during verification so a quiet window can be tried again.
 
+## Using the options
+
+The loop above uses the defaults. With `BH_RETRY`, remove the
+`status.object_start is absent` condition. Keep the attempt check. Require
+a new renderer after each fault and continue marking every valid restart.
+You can start warming immediately. After losing a returned scene, allow
+one second from the fault before the next restart can count. A delayed
+scene must itself reach that point. More checks can release several bursts
+in a row. The maximum pending frames and per-call capacity stay the same.
+
+For a listener display, compare the previous snapshot with the new one
+after every successful call. Queue changes to `bed_start` and `final_bed`
+as channel markers at those frames. Queue each changed `object_start` as
+an object marker 240 frames later. A later return replaces the previous
+return position in the snapshot. The final snapshot alone cannot recover
+the history. A player that needs just one return can omit `BH_RETRY`.
+
+With `BH_FOLLOW`, use the output samples directly. The gain can move during
+a call. Applying the last reported gain again would scale them twice.
+Leave the option off if the mapping between the two mixes can change
+independently of the bed or if you need a fixed reference.
+
 ## Seeking and the display
 
 A seek changes the decoding history. For the same samples as uninterrupted
 playback, flush the player queue, discard stale status, recreate both decoders
-and Bedhold, and replay the same events from the source origin. Drop output
+and Bedhold with the same options, and replay the same events from the source origin. Drop output
 whose **released frame positions** precede the target. Keep any suffix
 of a burst that crosses it. A fast start at the target creates a new
 timeline with a new gain history, warm-up and return budget. Do the same
 on a change of speaker layout. Never join unrelated tracks in one instance
-unless you intend to share the one-return limit.
+unless you intend to share the attempt budget and gain history.
 
-Drive the label from source positions reaching the speakers. Switch to
+With the default policy, drive the label from source positions reaching the speakers. Switch to
 **Channels** at `bed_start`, to **Objects** at `object_start + BH_FADE`,
 then back to **Channels** at `final_bed`. Test for absent markers before
 doing arithmetic. The [C++ example](../examples/playhead.cpp) walks a

@@ -6,6 +6,8 @@ The playhead example needs C++11. Swift tests need Swift 5.9 or newer.
 ```sh
 make -j 4 all test fuzz cpp
 make -j 4 CC=clang sanitize
+make -s compare
+cmp build/comparison.md docs/comparison.md
 swift test -j 4
 make -j 4 plot
 cmp build/output.svg docs/images/output.svg
@@ -29,3 +31,10 @@ gain measured in advance from both mixes and showing the change to the
 listener. Choose **Earlier work** when opening an issue and include a
 date, a source and [where to look](.github/ISSUE_TEMPLATE/prior-art.md).
 A partial match is welcome.
+
+Another example is [RFC 6716 §4.5 (2012)](https://www.rfc-editor.org/rfc/rfc6716.html#section-4.5),
+where Opus uses redundant audio and short crossfades for some coding
+mode transitions. The [FFmpeg 7.1 DTS decoder](https://www.ffmpeg.org/doxygen/7.1/dcadec_8c_source.html#l00276)
+shows the fallback to a core stream. These examples address related
+parts of the handoff. The [comparison](docs/measurements.md#synthetic-comparison)
+also identifies the source of its loudness filters.
