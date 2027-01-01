@@ -11,10 +11,12 @@ fi
 dir=build/coverage
 src=Sources/CBedhold/bedhold.c
 mkdir -p "$dir"
-clang -std=c11 -O0 -ffp-contract=off -fprofile-instr-generate -fcoverage-mapping \
-    -ISources/CBedhold/include "$src" tests/test.c -lm -o "$dir/test"
-LLVM_PROFILE_FILE="$dir/test.profraw" "$dir/test"
-"$prof" merge -sparse "$dir/test.profraw" -o "$dir/test.profdata"
+for suite in test options; do
+    clang -std=c11 -O0 -ffp-contract=off -fprofile-instr-generate -fcoverage-mapping \
+        -ISources/CBedhold/include "$src" "tests/$suite.c" -lm -o "$dir/$suite"
+    LLVM_PROFILE_FILE="$dir/$suite.profraw" "$dir/$suite"
+done
+"$prof" merge -sparse "$dir/test.profraw" "$dir/options.profraw" -o "$dir/test.profdata"
 "$cov" show "$dir/test" -instr-profile="$dir/test.profdata" "$src" \
     -show-branches=count > "$dir/branches.txt"
 "$cov" report "$dir/test" -instr-profile="$dir/test.profdata" "$src"

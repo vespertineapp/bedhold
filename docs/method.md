@@ -102,26 +102,64 @@ On success set `object_start = P`. Use the same fade formula for
 `i = 0 … 239`, with `f = P + i`, `N = 240`, from `R` to the fresh scene.
 Emit the following 6,144 scene frames and keep 240 pairs available for a
 later fault. The decision thus releases 6,384 frames before any remaining
-input in the call. That later fault sets `final_bed` and closes the return
-path for this timeline.
+input in the call. A later fault sets `final_bed`. By default the rest of
+the timeline plays on channels.
 
-## Budgets and design choices
+## Checked retries
 
-At 48 kHz a millisecond is 48 frames. The timings below are engineering
-judgements carried over from the player. No listening test established an
-optimal fade, threshold or delay.
+Pass [`BH_RETRY`](api.md#ownership) to allow more than one return.
+Both policies charge `BH_FRESH` immediately and share the same limit
+of three charged attempts per timeline. An attempt ends on success,
+rejection, fault, excessive lag or timeout. The timeout occurs before
+bed frame 96,001 of the attempt. Only a timeout with a quiet window as
+the latest completed comparison refunds a charge.
 
-| Choice | Reason and trade-off |
-| --- | --- |
-| 48 kHz, 1–24 channels | One common player clock, room for large speaker layouts, bounded storage. No resampling or channel inference. |
-| 240 pairs (5 ms) | Short look-behind for the transition, paid as steady latency. A short opening uses only the available pairs. |
-| 4,800 frames (100 ms), sums above 10⁻⁷, gain 0.5–2 | Avoid basing a large correction on a tiny opening or near-zero energy. Clamp either direction to about 6 dB. |
-| Sample magnitude ≤ 64 | Reject implausible PCM while leaving room above nominal full scale. This guard does not guarantee unclipped output. |
-| 6,144 pairs (128 ms) before and after the return fade | Require continuous evidence on both sides of a restart. The 6,624-pair window adds the 240-frame return and a 240-frame reserve to the later dwell. |
-| −70 and −60 dBFS | With a full-scale sample of 1, the mean-square floors are 10⁻⁷ and 10⁻⁶. The wider candidate allowance defers very quiet comparisons while rejecting a much louder result. |
-| 1.5 dB | Exact returns in the player’s short tests differed from the frozen reference by 0.04–0.99 dB. The extra margin is a judgement. The test cannot check placement or polarity. |
-| 4,096 frames per input and up to 4,096 frames of lag | Bound work and storage while allowing delayed blocks. Lag is tested on the projected balance of the whole call before accepting a return. |
-| 96,000 bed frames (2 s), three attempts, one return | Bound each attempt and limit repeated switches. Before accepting bed frame 96,001 of an attempt, abandon it. A timeout after any inconclusive quiet window refunds that attempt. A fault, lag or failed level check gives no refund. |
+Until a charge is spent, use the default test above. With retry enabled,
+`attempts > 1` during verification means an earlier renderer spent a
+charge. The new renderer still needs 6,144 fresh pairs. A sync can open
+a window only once 48,000 frames have been released since the latest
+loss (`final_bed` if set, otherwise `bed_start`). A rejection leaves that
+clock running. Unmatched bed received in advance does not count.
 
-A refund means three is a limit on **charged** attempts. A long quiet track
-can start more renderers. The player can choose to stop trying sooner.
+For example, a fault at frame zero can lead to a return at 6,144.
+If the scene fails at 12,768, the earliest retry marker is 60,768.
+Each check holds one window. When Bedhold defers, it releases the bed
+and waits for another intact restart in the same attempt.
+
+For non-LFE samples, use the scaled bed `R` and fresh scene `S`. Let
+`Δ` subtract the previous frame of the same channel, omitting the first
+frame of each channel. Use the same energy sums `A`, `D` and floor `Q`
+as above.
+
+```text
+gap = abs(10 log10(A / D))
+rho = Σ(S R) / sqrt(A D)
+h(X) = 0.5 sqrt(Σ(ΔX)² / ΣX²)
+distance = abs(h(S) - h(R))
+```
+
+The normalized dot product can be small for legitimate changes in
+panning. Strong negative values warn of cancellation in the fade.
+The first difference gives a sinusoid of frequency `f` a relative weight
+near `abs(sin(π f / 48000))` after the factor of one half. This measures
+a broad shift toward higher frequencies. Many spectra give the same
+number. No channel positions can be inferred from it.
+
+Apply these checks in order.
+
+1. Keep the original quiet deferral and the rejection for a quiet reference
+   with a conspicuous scene or a silent candidate over an active reference.
+2. Reject the attempt if the gap exceeds 3 dB, `rho < −0.5`, or the
+   distance exceeds 0.25.
+3. If the gap exceeds 1.5 dB or `A ≤ Q`, release the bed and wait for a
+   new sync. A local mismatch gets another chance within the same two
+   seconds. It can never pass on its own.
+4. A pass needs confirmation if the smaller energy is at most `10Q`,
+   the gap exceeds 1 dB, `rho < 0.5`, or the distance exceeds 0.10.
+   Accept such a pass only if the previous complete comparison in this
+   attempt also passed. Otherwise release the bed and wait for a new sync.
+   A quiet window or a mismatch clears that evidence.
+5. Accept a stronger pass directly.
+
+In the [controls](comparison.md), the initial level test accepted inversion
+and both wrong tones. The player must still check renderer integrity.

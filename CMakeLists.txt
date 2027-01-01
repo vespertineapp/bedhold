@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 cmake_minimum_required(VERSION 3.16)
-project(Bedhold VERSION 0.1.0 LANGUAGES C)
+project(Bedhold VERSION 0.2.0 LANGUAGES C)
 include(GNUInstallDirs)
 
 add_library(bedhold STATIC Sources/CBedhold/bedhold.c)
@@ -33,7 +33,7 @@ if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     include(CTest)
     if(BUILD_TESTING)
         enable_language(CXX)
-        foreach(name IN ITEMS test fuzz)
+        foreach(name IN ITEMS test options fuzz)
             add_executable(bedhold-${name} tests/${name}.c)
             target_compile_features(bedhold-${name} PRIVATE c_std_11)
             target_link_libraries(bedhold-${name} PRIVATE bedhold)

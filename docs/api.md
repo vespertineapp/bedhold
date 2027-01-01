@@ -16,6 +16,7 @@ Bedhold does no clipping. Leave headroom downstream for a gain of two.
 | `BH_MAX_BLOCK` | 4,096 | Maximum frames in **each** input per call |
 | `BH_FADE` | 240 | Normal hold and fade length |
 | `BH_DWELL` | 6,144 | Fresh aligned pairs needed before a restart can count |
+| `BH_COOLDOWN` | 48,000 | Minimum released bed frames since loss before a retry window |
 | `BH_WINDOW` | 6,624 | Pairs checked from a restart, including both reserves |
 | `BH_MAX_LAG` | 4,096 | Maximum bed frames awaiting a render |
 | `BH_MAX_OUTPUT` | 14,816 | Safe output capacity in frames for any call |
@@ -26,6 +27,7 @@ Bedhold does no clipping. Leave headroom downstream for a gain of two.
 ```c
 typedef struct bh bh;
 bh_error bh_create(bh **instance, int channels, int lfe);
+bh_error bh_create_with_options(bh **instance, int channels, int lfe, unsigned options);
 void bh_destroy(bh *instance);
 ```
 
@@ -34,6 +36,10 @@ void bh_destroy(bh *instance);
 channel, or −1 if absent. Its samples contribute to gain estimation and
 playback, and are left out of the return energy sums. Creation allocates
 all storage once. On failure the destination is unchanged.
+
+Pass zero to `bh_create_with_options` for the default single return, or
+`BH_RETRY` to allow further returns on this timeline. Any other bit,
+including `2`, gives `BH_RANGE`. See the [retry rules](method.md#checked-retries).
 
 Use each handle serially, including queries. Separate timelines can run
 independently. Call `bh_destroy` once when finished, even after `BH_END`.
@@ -77,9 +83,19 @@ after a successful end.
 | `BH_AUDIO` | Ordinary continuation | Pair available input. On channels, send bed alone. Any accompanying scene is validated and discarded. |
 | `BH_WAIT` | Bed only, rendering delayed | Queue unmatched frames in objects or verification. On channels, emit the bed immediately. |
 | `BH_FAULT` | Bed only, next unrendered frame lost | Fade held objects to bed and release queued bed. During verification abandon the candidate. On channels continue there. |
-| `BH_FRESH` | On channels with fewer than three charged attempts and no previous return | Start a candidate at the next bed frame. This call may supply its opening samples. |
-| `BH_SYNC` | During verification at an intact restart in the scene | Start a check if already warm. An early marker is ignored. Another marker during a check leaves the current window in place. |
+| `BH_FRESH` | On channels with fewer than three charged attempts and either no previous return or `BH_RETRY` enabled | Start a candidate at the next bed frame. This call may supply its opening samples. |
+| `BH_SYNC` | During verification at an intact restart in the scene | Start a check if warm and past any cooldown. An early marker is ignored. Another marker during a check leaves the current window in place. |
 | `BH_END` | Once, after draining the renderer | Emit a fully paired scene tail unchanged. Treat missing scene as a fault, or release an incomplete candidate on the bed. Enter finished mode. |
+
+Each `BH_FRESH` charges one of three attempts. A timeout after two
+seconds refunds that attempt only if the latest complete window was
+quiet. Otherwise the charge stands, including on success or interruption.
+
+With `BH_RETRY`, the initial check uses the default level test. After
+a spent attempt, a new renderer may warm up immediately. A retry window
+requires `BH_DWELL` fresh pairs and `BH_COOLDOWN` released frames since
+the latest loss. Mark every intact restart while verifying. A deferred
+window plays entirely on channels.
 
 ### Status
 
@@ -97,14 +113,16 @@ speakers. Use positions for a [listener display](../examples/playhead.cpp).
 | --- | --- | --- |
 | `mode` | `bh_mode` | Current processing mode |
 | `received`, `released` | `uint64_t` | Total bed frames accepted and output frames emitted. Equal after end. |
-| `bed_start` | `uint64_t` | Fault position just after the fade to channels, possibly zero |
-| `object_start` | `uint64_t` | Start of the fade back, set only after the full check succeeds |
-| `final_bed` | `uint64_t` | Fault position after a return, just past the later fade to channels |
-| `gain` | `float` | Linear multiplier for bed samples. Starts at 1, stays within 0.5–2. |
-| `attempts` | `int` | Charged candidates including one in progress, 0–3. A timeout after an inconclusive quiet check refunds one. |
+| `bed_start` | `uint64_t` | Initial fault position just after the fade to channels, possibly zero |
+| `object_start` | `uint64_t` | Start of the latest fade back, set only after the full check succeeds |
+| `final_bed` | `uint64_t` | Latest fault position in a returned scene, just past the fade to channels |
+| `gain` | `float` | Linear multiplier for the bed. Starts at 1, stays within 0.5–2. Fixed throughout each channel interval. |
+| `attempts` | `int` | Charged candidates including one in progress, 0–3. A timeout refunds one if the latest complete check was quiet. |
 
 All three positions start at `BH_NONE`. A forward fade can finish at the
-end of input, so its marker may equal the stream length.
+end of input, so its marker may equal the stream length. With `BH_RETRY`,
+`final_bed` can precede `object_start` after another successful return.
+Save [changes to these positions](integration.md#checked-retries) as they happen.
 
 ### Results (`bh_error`)
 
@@ -112,7 +130,7 @@ end of input, so its marker may equal the stream length.
 | --- | --- |
 | `BH_OK` | Success (zero) |
 | `BH_ARGUMENT` | Missing required pointer, scene with wait or fault, or input with end |
-| `BH_RANGE` | Invalid channel count, LFE index, event, input length, allocation size or a received count that would reach or exceed `BH_NONE` |
+| `BH_RANGE` | Unknown option bits, invalid channel count, LFE index, event, input length, allocation size or a received count that would reach or exceed `BH_NONE` |
 | `BH_MEMORY` | Creation could not allocate storage |
 | `BH_STATE` | Fresh or sync unavailable, or processing after end |
 | `BH_ALIGNMENT` | Scene ahead of available bed, or an active scene would lag by more than 4,096 frames without a fault |
@@ -124,24 +142,18 @@ end of input, so its marker may equal the stream length.
 Import the `Bedhold` product. The final class `Bedhold` owns and releases
 the handle. Use the same serial access and disjoint buffers as in C.
 
-```swift
-public init(channels: Int, lfe: Int? = nil) throws
-public let channels: Int
-public static let maxBlockFrames: Int
-public static let maxOutputFrames: Int
-public var status: Status { get }
-@discardableResult
-public func process(_ event: Event,
-                    bed: UnsafeBufferPointer<Float> = .init(start: nil, count: 0),
-                    scene: UnsafeBufferPointer<Float> = .init(start: nil, count: 0),
-                    into output: UnsafeMutableBufferPointer<Float>) throws -> Int
-```
+Create a timeline with `try Bedhold(channels: 2)` or
+`try Bedhold(channels: 2, options: .retry)`. The optional `lfe` index
+comes after `channels`. Use [the Swift example](../README.md#swift)
+for a complete call to `process(_:bed:scene:into:)`.
 
 Buffer lengths count **samples** and must divide evenly by `channels`.
 The result counts **frames**. Pass `nil` for an absent LFE. Omitting an
-input supplies an empty buffer. The two static limits mirror
-`BH_MAX_BLOCK` and `BH_MAX_OUTPUT`.
+input supplies an empty buffer.
 
+- `Options` is an `OptionSet`. Use `[]` for the default or `.retry` for
+  checked retries. Unknown bits throw `.range`.
+- `maxBlockFrames`, `maxOutputFrames` and `cooldownFrames` are static limits.
 - `Event` has `.audio`, `.wait`, `.fault`, `.fresh`, `.sync` and `.end`.
 - `Mode` has `.objects`, `.channels`, `.verifying` and `.finished`.
 - `Status` exposes `mode: Mode`, `received` and `released` as `UInt64`,

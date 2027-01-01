@@ -63,4 +63,30 @@ final class BedholdTests: XCTestCase {
         }
         XCTAssertEqual(b.status.received, 0)
     }
+
+    func testOptions() throws {
+        for bits: UInt32 in [2, 3, .max] {
+            XCTAssertThrowsError(try Bedhold(channels: 1, options: .init(rawValue: bits))) {
+                XCTAssertEqual($0 as? Bedhold.Failure, .range)
+            }
+        }
+        let b = try Bedhold(channels: 1, options: .retry)
+        let mix = [Float](repeating: 0.25, count: 1536)
+        for wait in [6144, Bedhold.cooldownFrames] {
+            _ = try run(b, .fault)
+            let at = b.status.received
+            _ = try run(b, .fresh)
+            for pos in stride(from: 0, to: wait, by: mix.count) {
+                let span = Array(mix.prefix(wait - pos))
+                _ = try run(b, .audio, span, span)
+            }
+            _ = try run(b, .sync)
+            for _ in 0..<5 { _ = try run(b, .audio, mix, mix) }
+            XCTAssertEqual(b.status.mode, .objects)
+            XCTAssertEqual(b.status.objectStart, at + UInt64(wait))
+        }
+        XCTAssertEqual(b.status.attempts, 2)
+        XCTAssertEqual(b.status.finalBed, 6144 + 5 * 1536)
+        _ = try run(b, .end)
+    }
 }

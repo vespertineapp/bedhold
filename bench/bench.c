@@ -3,6 +3,7 @@
 #include "bedhold.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 #ifdef __APPLE__
 #include <malloc/malloc.h>
@@ -41,8 +42,9 @@ static double measure(bh *b, size_t rendered)
     return ms[RUNS / 2];
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+    if (argc > 2 || (argc == 2 && strcmp(argv[1], "--retry"))) return 1;
     const int layouts[] = {2, 8, 12, 16};
     for (size_t i = 0; i < BLOCK * BH_MAX_CHANNELS; ++i) {
         mix[i] = (float)((int)(i * 397 % 1024) - 512) / 2048;
@@ -57,7 +59,8 @@ int main(void)
         int channels = layouts[i];
         bh *b;
         size_t n;
-        if (bh_create(&b, channels, -1) != BH_OK) return 1;
+        unsigned options = argc == 2 ? BH_RETRY : 0;
+        if (bh_create_with_options(&b, channels, -1, options) != BH_OK) return 1;
         if (bh_process(b, BH_AUDIO, mix, BLOCK, scene, BLOCK, out, BLOCK, &n) != BH_OK
             || n != BLOCK - BH_FADE) return 1;
         double objects = measure(b, BLOCK);

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0 (unreleased)
+
+- C and Swift players can enable checked retries with `BH_RETRY` or
+  `.retry`. After a spent attempt, a return needs a second on channels
+  and a stricter check. Three charged attempts cover the whole track.
+- The default still allows one return. Existing constructors are unchanged.
+- Added [synthetic comparisons](docs/comparison.md) and
+  [stream measurements](docs/measurements.md#measurements-in-vespertine).
+
 ## 0.1.0 (2026-12-31)
 
 - Added the 48 kHz C11 library for one to 24 channels, with a five-millisecond
