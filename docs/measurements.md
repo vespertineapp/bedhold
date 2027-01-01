@@ -202,31 +202,21 @@ before any scene has rendered. The reviewed player reports an error there.
 
 ### Short inputs
 
-Vespertine `13fac353` reproduced the original set of 37 damaged copies.
-The player and Bedhold with both options off gave **identical output bits
-on all 37**. The player tests fitted one gain to a separate channel
-decode. The largest residuals were 3.57 × 10⁻⁹ of full scale for TrueHD
-and 4.00 × 10⁻⁷ for DD+. The outgoing fades were within 10⁻⁶ of the
-expected blend. The 25 return fades and tails had zero reported error.
+We tested the C library against Vespertine `a9e9de3a`. Both the default
+and retry alone matched **every output bit** from the player on the
+same 37 damaged copies, including the two fades. All four option sets
+had the same fault positions, return positions and object time. Follow
+changed samples on channels. Each setting passed 10,797,440 post-fade
+sample comparisons against the clean object render.
 
-Each cell gives **returns / seconds of full object output**, including
-the clean opening. The 37 copies total 50 seconds.
-
-| Source | Off | Retry | Follow | Both |
+| Source | Copies | Returns | Full object frames including the opening | Seconds |
 | --- | ---: | ---: | ---: | ---: |
-| TrueHD, 17 copies | 12 / 28.643 | 12 / 28.643 | 12 / 28.643 | 12 / 28.643 |
-| DD+ 7.1.4, 10 | 6 / 5.357 | 6 / 4.717 | 6 / 5.357 | 6 / 4.717 |
-| DD+ 9.1.6, 10 | 7 / 5.513 | 4 / 4.150 | 7 / 5.513 | 4 / 4.150 |
-| All | 25 / 39.513 | 22 / 37.510 | 25 / 39.513 | 22 / 37.510 |
+| TrueHD | 17 | 12 | 1,374,840 | 28.643 |
+| DD+ 7.1.4 | 10 | 6 | 257,152 | 5.357 |
+| DD+ 9.1.6 | 10 | 7 | 264,624 | 5.513 |
+| All | 37 | 25 | 1,896,616 | 39.513 of 50 |
 
-Counting only full object output **after** a return gives 17.966 s for
-off and follow, 15.963 s for retry and both. Every accepted return
-matched the clean samples. Each of off and follow passed 10,797,440
-post-fade sample comparisons, each of retry and both 9,382,016.
-Retry delayed four returns per DD+ layout by 7,680 frames (160 ms).
-It lost two returns at packet 10 and one at packet 14 in DD+ 9.1.6.
-The two flips in packet 10 were in different bytes. Retry changes the
-evidence needed even on the initial attempt.
+After the return fades alone, the total was 862,384 frames (17.966 s).
 
 The 12 player runs that stayed on channels are below. Packet numbers
 start at zero. Count a missing restart when no fresh audio ever began,
@@ -247,86 +237,121 @@ failed level checks.
 
 ### Five faults in 180 seconds
 
-The off column below is Bedhold's default. The Swift player returned once
-per track at the same positions. Its peak errors in TrueHD, DD+ 7.1.4
-and DD+ 9.1.6 were 0.093222, 0.617570 and 0.379234 LU.
+Each row represents one run. Object time excludes both fades. The errors
+are the mean and maximum absolute loudness differences across 18 consecutive
+ten-second windows against the clean object render.
 
 | Source | Options | Returns | Full object seconds | Mean absolute LU | Peak absolute LU |
 | --- | --- | ---: | ---: | ---: | ---: |
 | TrueHD | Off | 1 | 53.650 | 0.065459 | 0.093220 |
-| | Retry | 3 | 130.759 | 0.025845 | 0.094179 |
-| | Follow | 1 | 53.650 | 0.065367 | 0.093089 |
-| | Both | 3 | 130.759 | 0.025826 | 0.094113 |
+|  | Retry | 3 | 130.408 | 0.026019 | 0.094171 |
+|  | Follow | 1 | 53.650 | 0.065367 | 0.093089 |
+|  | Both | 3 | 130.408 | 0.026000 | 0.094106 |
 | DD+ 7.1.4 | Off | 1 | 53.712 | 0.433602 | 0.617609 |
-| | Retry | 3 | 130.524 | 0.172208 | 0.617457 |
-| | Follow | 1 | 53.712 | 0.433605 | 0.617609 |
-| | Both | 3 | 130.524 | 0.172267 | 0.617623 |
+|  | Retry | 3 | 130.620 | 0.170985 | 0.617521 |
+|  | Follow | 1 | 53.712 | 0.433605 | 0.617609 |
+|  | Both | 3 | 130.620 | 0.170988 | 0.617521 |
 | DD+ 9.1.6 | Off | 1 | 53.712 | 0.263679 | 0.379249 |
-| | Retry | 3 | 130.364 | 0.104162 | 0.379416 |
-| | Follow | 1 | 53.712 | 0.263676 | 0.379249 |
-| | Both | 3 | 130.364 | 0.104476 | 0.380557 |
+|  | Retry | 3 | 130.460 | 0.105071 | 0.379383 |
+|  | Follow | 1 | 53.712 | 0.263676 | 0.379249 |
+|  | Both | 3 | 130.460 | 0.099298 | 0.357762 |
 
-Retry used all three attempts on each track. The last two faults got
-no return. Mean error fell on all three tracks, while peak error rose
-slightly in TrueHD and DD+ 9.1.6. Follow alone changed each mean by
-less than 0.0001 LU. Adding it to retry raised the DD+ 9.1.6 peak by
-0.00114 LU. These differences describe the repeated fixtures only.
+Retry spent all three attempts on returns. Losses four and five got no
+return. The final channel intervals lasted 46.800–46.849 seconds. Mean
+error fell in every layout, while peaks rose slightly in TrueHD and
+DD+ 9.1.6. Follow alone moved each mean by less than 0.0001 LU.
 
-The damaged long outputs differed between the player and Bedhold off.
-The player's successful checks took 6,640 pairs for TrueHD and 7,680
-for DD+. Bedhold resumes accumulating ordinary pairs after exactly
-6,624. The next fault can therefore use a different gain. The two
-default runs' absolute errors began to differ in the window containing
-the second fault and were within 0.00004 LU in every window.
+### Faults during cooldown
 
-There were **zero wrong acceptances in 118 Bedhold returns** across the
-short and long damaged runs, counting each option set once. Every clean
-short input and every clean 180-second track matched the normal player
-bit for bit with all four settings (24 comparisons).
+After a return, the adapter waits at least 41,856 frames into the new
+channel interval before opening a fresh renderer. Even the shortest
+warm-up takes another 6,144 pairs. The extra hit 250 ms (TrueHD) or
+256 ms (DD+) after the second fault occurred during that wait. It spent
+no slot. The fourth hit caused the third return. Channels then played
+the last 12.600–12.641 seconds after hit five.
 
-### Cost on the five-fault tracks
-
-CPU columns give median thread CPU milliseconds per second of audio
-across three passes, with the change from off in parentheses. Longest
-calls are maxima in milliseconds across those passes. CPU and elapsed
-maxima can come from different calls. The timed Bedhold call is
-`bh_process` at the Swift boundary. The enclosing decoder refill includes
-packet reads, rendering, routing, Bedhold, buffer copies and test
-instrumentation. The two columns overlap. Opening files, scoring the
-completed output and device I/O are outside these measurements.
-
-| Format | Options | Bedhold CPU | Refill CPU | Longest Bedhold CPU / wall | Longest refill wall |
+| Source | Options | Returns | Full object seconds | Mean absolute LU | Peak absolute LU |
 | --- | --- | ---: | ---: | ---: | ---: |
-| TrueHD | Off | 0.947 | 9.413 | 0.111 / 0.247 | 2.334 |
-|  | Retry | 1.118 (+0.171) | 12.943 (+3.530) | 0.108 / 0.240 | 2.329 |
-|  | Follow | 1.601 (+0.654) | 10.251 (+0.838) | 0.090 / 0.378 | 2.211 |
-|  | Both | 1.660 (+0.713) | 13.027 (+3.614) | 0.104 / 0.253 | 2.392 |
-| DD+ 7.1.4 | Off | 0.709 | 22.366 | 0.113 / 5.004 | 49.063 |
-|  | Retry | 0.807 (+0.098) | 49.885 (+27.519) | 0.175 / 0.962 | 23.875 |
-|  | Follow | 1.242 (+0.533) | 21.911 (-0.455) | 0.174 / 0.406 | 16.415 |
-|  | Both | 1.714 (+1.005) | 68.716 (+46.351) | 0.474 / 50.202 | 215.728 |
-| DD+ 9.1.6 | Off | 0.929 | 25.228 | 0.192 / 42.510 | 245.591 |
-|  | Retry | 1.168 (+0.239) | 59.093 (+33.865) | 0.302 / 0.301 | 21.122 |
-|  | Follow | 1.743 (+0.814) | 26.294 (+1.066) | 0.269 / 2.215 | 15.922 |
-|  | Both | 1.950 (+1.020) | 60.351 (+35.123) | 0.356 / 3.763 | 19.571 |
+| TrueHD | Off | 1 | 53.650 | 0.065459 | 0.093220 |
+|  | Retry | 3 | 164.629 | 0.008046 | 0.094305 |
+|  | Follow | 1 | 53.650 | 0.065367 | 0.093089 |
+|  | Both | 3 | 164.629 | 0.008040 | 0.094252 |
+| DD+ 7.1.4 | Off | 1 | 53.712 | 0.433602 | 0.617609 |
+|  | Retry | 3 | 164.988 | 0.052650 | 0.617219 |
+|  | Follow | 1 | 53.712 | 0.433605 | 0.617609 |
+|  | Both | 3 | 164.988 | 0.052653 | 0.617219 |
+| DD+ 9.1.6 | Off | 1 | 53.712 | 0.263679 | 0.379249 |
+|  | Retry | 3 | 164.668 | 0.035766 | 0.379243 |
+|  | Follow | 1 | 53.712 | 0.263676 | 0.379249 |
+|  | Both | 3 | 164.668 | 0.035019 | 0.369861 |
 
-For comparison, the Swift control used 8.178, 20.389 and 24.297 CPU
-ms/s for refills in the same format order. Retry kept the object
-renderer running for about 77 additional seconds per track. Its extra
-decoder cost was substantially larger than the cost of the checks.
+### Interrupted verification
 
-Across **all** clean and damaged calls, the largest Bedhold CPU time was
-0.571 ms on a short DD+ 9.1.6 copy with both options. The longest elapsed
-call was 111.736 ms with retry on clean DD+ 9.1.6. In that run no Bedhold
-call used more than 0.135 ms of thread CPU. The longest decoder refill
-took 320.381 ms elapsed. On damaged inputs the longest elapsed times
-were 50.202 ms for Bedhold and 245.591 ms for a refill. Timing includes
-clock overhead. Elapsed time includes time off CPU on a shared Mac.
-These observations give no upper bound on latency.
+Hit two discarded a pending check with 3,200 pairs in TrueHD and 3,072
+in each DD+ layout. None of that candidate reached the output. Its
+charge remained, so retry got two returns. From the fourth hit through
+the end, 86.400–86.433 seconds played on channels.
+
+| Source | Options | Returns | Full object seconds | Mean absolute LU | Peak absolute LU |
+| --- | --- | ---: | ---: | ---: | ---: |
+| TrueHD | Off | 1 | 53.298 | 0.065631 | 0.093206 |
+|  | Retry | 2 | 91.283 | 0.046297 | 0.093866 |
+|  | Follow | 1 | 53.298 | 0.065542 | 0.093082 |
+|  | Both | 2 | 91.283 | 0.046255 | 0.093785 |
+| DD+ 7.1.4 | Off | 1 | 53.424 | 0.436168 | 0.617263 |
+|  | Retry | 2 | 91.270 | 0.306722 | 0.617476 |
+|  | Follow | 1 | 53.424 | 0.436180 | 0.617263 |
+|  | Both | 2 | 91.270 | 0.306749 | 0.617476 |
+| DD+ 9.1.6 | Off | 1 | 53.424 | 0.262716 | 0.379118 |
+|  | Retry | 2 | 91.110 | 0.184338 | 0.379438 |
+|  | Follow | 1 | 53.424 | 0.261501 | 0.377368 |
+|  | Both | 2 | 91.110 | 0.180220 | 0.371063 |
+
+Across all three layouts and the short copies, **0 of 166** accepted
+Bedhold returns differed from clean in either the raw candidate or the
+full object output. All 24 clean comparisons matched the player bit for
+bit. These counts cover the repeated fixtures only. The synthetic wrong
+tones above still pass the initial level check.
+
+We counted uninterrupted full object time between a return fade and
+the next fade to channels. No interval reached 120 seconds. Only the
+clustered plan reached 60 seconds, once per format (77.974–78.134 s).
+A credit after a minute would have allowed one more attempt on that
+plan. Whether it would have passed is untested. We kept the three
+charges and did not add a refill.
+
+### Cost on the spaced tracks
+
+Thread CPU for the C call and the enclosing decoder refill is in
+milliseconds per second of track. The object codec column is total
+thread CPU milliseconds per track for opening, replacing and feeding
+renderers while on channels, including verification. These timers
+overlap. The refill includes reads, decoding, routing, copies and test
+instrumentation. Scoring and device I/O are outside the timers.
+
+| Format | Options | Bedhold CPU ms/s | Refill CPU ms/s | Object codec ms on channels | Longest Bedhold CPU / wall ms | Longest refill wall ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| TrueHD | Off | 1.654 | 16.965 | 5.073 | 0.153 / 0.329 | 4.170 |
+|  | Retry | 2.181 | 25.452 | 14.790 | 0.205 / 0.972 | 12.652 |
+|  | Follow | 2.911 | 20.006 | 6.004 | 0.168 / 2.210 | 5.371 |
+|  | Both | 3.374 | 27.347 | 11.572 | 0.210 / 1.684 | 9.526 |
+| DD+ 7.1.4 | Off | 0.721 | 21.164 | 20.709 | 0.117 / 0.211 | 10.745 |
+|  | Retry | 0.890 | 48.485 | 73.651 | 0.142 / 0.142 | 10.952 |
+|  | Follow | 1.261 | 21.774 | 20.284 | 0.131 / 0.200 | 10.380 |
+|  | Both | 1.413 | 48.925 | 74.737 | 0.212 / 0.212 | 11.246 |
+| DD+ 9.1.6 | Off | 0.929 | 24.374 | 23.847 | 0.174 / 0.173 | 12.233 |
+|  | Retry | 1.230 | 58.624 | 99.733 | 0.201 / 79.899 | 539.317 |
+|  | Follow | 2.030 | 32.689 | 30.059 | 0.235 / 1.333 | 28.692 |
+|  | Both | 2.880 | 99.967 | 210.627 | 0.678 / 5.530 | 61.629 |
+
+Across all short and long runs the largest Bedhold call used 0.678 ms
+of thread CPU. The longest elapsed Bedhold call took 229.385 ms and the
+longest elapsed refill took 1,885.637 ms. Elapsed time includes time off
+CPU. This single pass on a shared Mac gives no latency bound.
 
 ### Reproduce the stream tests
 
-Use a disposable Vespertine checkout at `13fac353` named `vt` alongside
+Use a disposable Vespertine checkout at `a9e9de3a` named `vt` alongside
 `bedhold`. This run used Swift 6.4 on arm64 macOS. Supply the player's
 local codec frameworks, its two JOC fixtures and the separate 546,456-byte
 TrueHD scene. The trial fails if the scene is missing or its digest differs
@@ -346,19 +371,16 @@ trial=bedhold/bench/vespertine
 set -- --package-path "$kit" -c release -Xswiftc -enable-testing \
   --scratch-path "$PWD/build" -j 4 --build-system native -debug-info-format none --disable-sandbox
 swift build "$@" --build-tests
-for suite in CIAudioIsolationTests SceneRecoveryTests TrueHD JOC
+for suite in CIAudioIsolationTests SceneRecoveryTests TrueHD JOC SceneMix
 do
   swift test "$@" --skip-build --filter "$suite"
 done
 python3 "$trial/stage.py" "$kit" sh -ec '
   swift build "$@" --build-tests
   swift test "$@" --skip-build --filter BedholdStreamTests/short > short.log
-  for pass in 1 2 3
-  do
-    swift test "$@" --skip-build --filter BedholdStreamTests/long > "long$pass.log"
-  done
+  swift test "$@" --skip-build --filter BedholdStreamTests/long > long.log
 ' trial "$@"
-python3 "$trial/report.py" short.log long1.log long2.log long3.log
+python3 "$trial/report.py" short.log long.log
 ```
 
 [The staging script](../bench/vespertine/stage.py) temporarily adds a C
@@ -381,8 +403,11 @@ and distinct flips in the same packet. `BedholdStreamTests.long` uses
 `SceneLongTests.long` and the combined five-fault plan from `.damage`.
 It concatenates 90 TrueHD scenes or 225 copies of each DD+ fixture.
 Flip bit zero of the last byte of the packet at each of 8%, 30%, 52%,
-74% and 93% of the packet count, rounding the index down. Each track
-has 8,640,000 frames. The loudness test uses the player's continuous
+74% and 93% of the packet count, rounding the index down. That is `long1`.
+For `long2`, replace the 52% hit with a hit 300 TrueHD units or eight
+DD+ packets after the 30% hit. For `long3`, replace the 93% hit with
+one at packet 17,762 for TrueHD or 459 for DD+. Packet numbers start
+at zero. Each track has 8,640,000 frames. The loudness test uses the player's continuous
 K-weighting, speaker weights and loudness gates over 18 consecutive
 ten-second windows. It reports absolute differences from the corresponding
 clean object render. The synthetic comparison above uses a different meter.

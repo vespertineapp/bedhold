@@ -117,10 +117,10 @@ Use `bh_create_with_options(&track, 2, -1, BH_RETRY | BH_FOLLOW)` or
 `try Bedhold(channels: 2, options: [.retry, .follow])`. You can enable
 either option alone. The original constructors keep the original behavior.
 
-- **Retry** allows a new renderer after a later fault. The same three
-  charged attempts cover the whole track. Allow at least a second on
-  channels after losing a returned scene. Keep sending intact restart
-  markers. Some comparisons need a second complete window.
+- **Retry** preserves the initial level check. After a charged success
+  or failure, later checks require at least a second on channels and
+  stronger evidence. Some need two complete windows. Three charged
+  attempts cover the entire track. A quiet timeout refunds its slot.
 - **Follow** learns which gain ratios recur at different bed levels and
   frequencies. It can move up to 0.75 dB from the frozen estimate, at
   most 0.5 dB per second on channels, subject to float rounding.
@@ -150,19 +150,23 @@ object positions. It needs access to both mixes. The standalone tests use
 synthetic signals.
 
 In the [Vespertine stream tests](docs/measurements.md#measurements-in-vespertine),
-the default matched the player sample for sample on 37 damaged copies.
-It returned to objects on **25 of 37**. Retry returned on **22 of 37**.
-It lost three DD+ 9.1.6 returns and delayed eight other DD+ returns
-by 160 ms each. Full object time fell by 2.003 seconds across the copies.
+retry and the default each matched Vespertine `a9e9de3a` bit for bit on
+37 damaged copies. Both returned on **25 of 37** at the same frames,
+with 39.513 seconds of full object audio out of 50.
 
-Each of three 180-second tracks made by repeating the fixtures had
-five faults. Retry increased returns from one to three on each track.
-Mean ten-second loudness error fell on all three. With retry, peak error
-was 0.094 LU on TrueHD, 0.617 LU on DD+ 7.1.4 and 0.379 LU on DD+ 9.1.6.
-Two peaks rose slightly. Follow alone changed each mean by less than
-0.0001 LU. All 118 Bedhold returns across the short and long trials
-matched the clean render after the fade. Clean runs were bit-identical
-at every setting. These tests did not assess audibility.
+On three 180-second tracks with five spaced faults, retry increased
+returns from one to three and full object time from about 54 to 130–131
+seconds per track. Mean ten-second loudness error fell on all three.
+Two peaks rose slightly. A hit during cooldown cost no attempt in the
+test adapter. An interrupted check cost one, leaving two returns.
+Losing the scene after spending all three attempts left the rest on
+channels.
+
+Across the short inputs and three long fault patterns, all 166 accepted
+returns matched the clean samples after the fade. All 24 clean comparisons
+matched the player bit for bit. The initial level test also accepted
+inversion and wrong tones in synthetic controls. The caller must check
+packet integrity. These tests did not assess audibility.
 
 ## Credit and licence
 
