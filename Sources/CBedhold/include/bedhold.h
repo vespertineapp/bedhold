@@ -17,6 +17,7 @@ enum {
     BH_MAX_BLOCK = 4096,
     BH_FADE = 240,
     BH_DWELL = 6144,
+    BH_COOLDOWN = BH_RATE,  /* Minimum bed frames after losing a returned scene. */
     BH_WINDOW = BH_DWELL + 2 * BH_FADE,
     BH_MAX_LAG = 4096,
     BH_MAX_OUTPUT = BH_MAX_BLOCK + BH_WINDOW + BH_MAX_LAG
@@ -47,10 +48,15 @@ typedef enum {
 
 typedef enum { BH_OBJECTS, BH_CHANNELS, BH_VERIFYING, BH_FINISHED } bh_mode;
 
+enum {
+    BH_RETRY = 1  /* Allow later returns and require more evidence when uncertain. */
+};
+
 typedef struct {
     bh_mode mode;
     uint64_t received, released;  /* Bed in, output out, in frames. */
-    uint64_t bed_start, object_start, final_bed; /* Zero-based, or BH_NONE. */
+    /* First fault, latest return and latest fault after a return, or BH_NONE. */
+    uint64_t bed_start, object_start, final_bed;
     float gain;
     int attempts;                /* At most three, including any in progress. */
 } bh_status;
@@ -58,6 +64,10 @@ typedef struct {
 /* One instance per timeline, used serially. lfe is a zero-based channel or -1.
  * Creation reserves all storage. Destroy accepts NULL. */
 bh_error bh_create(bh **instance, int channels, int lfe);
+/* Zero options is bh_create. Unknown bits return BH_RANGE. With BH_RETRY,
+ * send BH_FRESH after each loss, then mark intact restarts throughout
+ * verification. All returns share the same three charged attempts. */
+bh_error bh_create_with_options(bh **instance, int channels, int lfe, unsigned options);
 void bh_destroy(bh *instance);
 bh_error bh_get_status(const bh *instance, bh_status *status);
 

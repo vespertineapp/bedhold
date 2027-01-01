@@ -20,7 +20,7 @@ struct bh {
     int channels, lfe;
     double scene_power, bed_power;
     int age, warm;
-    bool checking, quiet;
+    bool checking, quiet, retry, confirmed;
 
     /* From front: 'held' pairs, then 'queued - held' bed-only frames.
      * Both rings wrap together. One extra frame fits before each release. */
@@ -30,7 +30,13 @@ struct bh {
 
 bh_error bh_create(bh **instance, int channels, int lfe)
 {
+    return bh_create_with_options(instance, channels, lfe, 0);
+}
+
+bh_error bh_create_with_options(bh **instance, int channels, int lfe, unsigned options)
+{
     if (!instance) return BH_ARGUMENT;
+    if (options & ~(unsigned)BH_RETRY) return BH_RANGE;
     if (channels < 1 || channels > BH_MAX_CHANNELS || lfe < -1 || lfe >= channels)
         return BH_RANGE;
     size_t samples = (size_t)channels * RING;
@@ -42,7 +48,7 @@ bh_error bh_create(bh **instance, int channels, int lfe)
     *b = (bh){
         .status = { .mode = BH_OBJECTS, .bed_start = BH_NONE,
                     .object_start = BH_NONE, .final_bed = BH_NONE, .gain = 1 },
-        .channels = channels, .lfe = lfe,
+        .channels = channels, .lfe = lfe, .retry = (options & BH_RETRY) != 0,
         .bed = data, .scene = data + samples
     };
     *instance = b;
@@ -113,28 +119,70 @@ static void fault(bh *b, float **out)
     abandon(b, out);
 }
 
+/* Discard this whole window. A later restart must supply all 6,624 pairs
+ * again. Only a passing window counts as evidence for a weak match. */
+static void defer(bh *b, float **out, bool quiet, bool passed)
+{
+    b->checking = false;
+    b->quiet = quiet;
+    b->confirmed = passed;
+    while (b->held) emit(b, out, false);
+}
+
 static void judge(bh *b, float **out)
 {
     double candidate = 0, reference = 0;
+    double cross = 0, dx = 0, dy = 0;
     for (int c = 0; c < b->channels; ++c) {
         if (c == b->lfe) continue;
+        double last_x = 0, last_y = 0;
         for (size_t f = 0; f < BH_WINDOW; ++f) {
             size_t i = offset(b, f) + (size_t)c;
             double x = b->scene[i], y = b->bed[i] * b->status.gain;
             candidate += x * x;
             reference += y * y;
+            if (b->retry) {
+                cross += x * y;
+                if (f) {
+                    dx += (x - last_x) * (x - last_x);
+                    dy += (y - last_y) * (y - last_y);
+                }
+                last_x = x;
+                last_y = y;
+            }
         }
     }
     /* The reference omits LFE, but the threshold counts every channel. */
     double threshold = 1e-7 * (double)(BH_WINDOW * b->channels);
     if (reference <= threshold && candidate <= 10 * threshold) {
-        b->quiet = true;
-        b->checking = false;
-        while (b->held) emit(b, out, false);
+        defer(b, out, true, false);
         return;
     }
-    if (reference <= threshold || candidate == 0 ||
-        fabs(10 * log10(candidate / reference)) > 1.5) {
+    if (reference <= threshold || candidate == 0) {
+        abandon(b, out);
+        return;
+    }
+    double gap = fabs(10 * log10(candidate / reference));
+    if (b->retry) {
+        double correlation = cross / sqrt(candidate * reference);
+        /* Normalized first difference weights high frequencies. It does
+         * not require the same channel gains in the two renders. */
+        double distance = 0.5 * fabs(sqrt(dx / candidate) - sqrt(dy / reference));
+        if (gap > 3 || correlation < -0.5 || distance > 0.25) {
+            abandon(b, out);
+            return;
+        }
+        if (gap > 1.5 || candidate <= threshold) {
+            defer(b, out, false, false);
+            return;
+        }
+        bool weak = fmin(reference, candidate) <= 10 * threshold ||
+                    gap > 1 || correlation < 0.5 || distance > 0.1;
+        if (weak && !b->confirmed) {
+            defer(b, out, false, true);
+            return;
+        }
+    } else if (gap > 1.5) {
         abandon(b, out);
         return;
     }
@@ -192,7 +240,8 @@ bh_error bh_process(bh *b, bh_event event,
     if (((event == BH_FAULT || event == BH_WAIT) && ns) ||
         (event == BH_END && (nb || ns))) return BH_ARGUMENT;
     if (event == BH_FRESH && (b->status.mode != BH_CHANNELS ||
-        b->status.attempts >= 3 || b->status.object_start != BH_NONE)) return BH_STATE;
+        b->status.attempts >= 3 || (!b->retry && b->status.object_start != BH_NONE)))
+        return BH_STATE;
     if (event == BH_SYNC && b->status.mode != BH_VERIFYING) return BH_STATE;
     size_t available = b->queued - b->held + nb;
     if (ns > available) return BH_ALIGNMENT;
@@ -218,8 +267,10 @@ bh_error bh_process(bh *b, bh_event event,
         b->status.mode = BH_VERIFYING;
         ++b->status.attempts;
         b->age = b->warm = 0;
-        b->checking = b->quiet = false;
-    } else if (event == BH_SYNC && b->warm == BH_DWELL) {
+        b->checking = b->quiet = b->confirmed = false;
+    } else if (event == BH_SYNC && b->warm == BH_DWELL &&
+               (b->status.final_bed == BH_NONE ||
+                b->status.released - b->status.final_bed >= BH_COOLDOWN)) {
         b->checking = true;
     }
 

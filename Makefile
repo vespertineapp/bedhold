@@ -28,6 +28,9 @@ $(BUILD)/bedhold-wav: examples/bedhold-wav.c $(LIB)
 $(BUILD)/test: tests/test.c $(LIB)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
+$(BUILD)/options: tests/options.c $(LIB)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+
 $(BUILD)/fuzz: tests/fuzz.c $(LIB)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
@@ -49,8 +52,9 @@ demo: $(BUILD)/bedhold-wav
 plot: $(BUILD)/bedhold-wav
 	python3 -B examples/plot.py $< > $(BUILD)/output.svg
 
-test: $(BUILD)/test $(BUILD)/bedhold-wav
+test: $(BUILD)/test $(BUILD)/options $(BUILD)/bedhold-wav
 	$(BUILD)/test
+	$(BUILD)/options
 	python3 tests/wav.py $(BUILD)/bedhold-wav
 
 fuzz: $(BUILD)/fuzz
