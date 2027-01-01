@@ -6,6 +6,7 @@ import CBedhold
 public final class Bedhold {
     public static let maxBlockFrames = Int(BH_MAX_BLOCK)
     public static let maxOutputFrames = Int(BH_MAX_OUTPUT)
+    public static let cooldownFrames = Int(BH_COOLDOWN)
     public let channels: Int
     private let handle: OpaquePointer
 
@@ -43,6 +44,13 @@ public final class Bedhold {
 
     public enum Mode { case objects, channels, verifying, finished }
 
+    public struct Options: OptionSet, Sendable {
+        public let rawValue: UInt32
+        public init(rawValue: UInt32) { self.rawValue = rawValue }
+        public static let retry = Options(rawValue: UInt32(BH_RETRY))
+        public static let follow = Options(rawValue: UInt32(BH_FOLLOW))
+    }
+
     public struct Status {
         public let mode: Mode
         public let received, released: UInt64
@@ -69,11 +77,17 @@ public final class Bedhold {
     }
 
     /// LFE is a zero-based index. Omit it for a layout without LFE.
-    public init(channels: Int, lfe: Int? = nil) throws {
+    public convenience init(channels: Int, lfe: Int? = nil) throws {
+        try self.init(channels: channels, lfe: lfe, options: [])
+    }
+
+    /// Opt in separately to checked retries and bed-only gain adjustment.
+    public init(channels: Int, lfe: Int? = nil, options: Options) throws {
         guard (1...Int(BH_MAX_CHANNELS)).contains(channels),
               lfe.map({ (0..<channels).contains($0) }) ?? true else { throw Failure.range }
         var p: OpaquePointer?
-        try Failure.check(bh_create(&p, Int32(channels), Int32(lfe ?? -1)))
+        try Failure.check(bh_create_with_options(&p, Int32(channels), Int32(lfe ?? -1),
+                                                 options.rawValue))
         guard let p else { throw Failure.memory }
         handle = p
         self.channels = channels

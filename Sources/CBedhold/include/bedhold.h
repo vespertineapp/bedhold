@@ -49,7 +49,8 @@ typedef enum {
 typedef enum { BH_OBJECTS, BH_CHANNELS, BH_VERIFYING, BH_FINISHED } bh_mode;
 
 enum {
-    BH_RETRY = 1  /* Allow later returns and require more evidence when uncertain. */
+    BH_RETRY = 1, /* Allow later returns and require more evidence when uncertain. */
+    BH_FOLLOW = 2 /* Adjust gain slowly using bed features learned from good pairs. */
 };
 
 typedef struct {

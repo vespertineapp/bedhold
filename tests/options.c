@@ -225,6 +225,81 @@ static void timeouts(void)
     }
 }
 
+enum { TICK = BH_RATE / 10, TRAIN = BH_RATE };
+
+/* Equal bed energy in two distinct bands. For either direction of change,
+ * catch every gain step, the 100 ms delay, and the one dB stop. */
+static void levels(bool up)
+{
+    static float baseline[FRAMES];
+    for (int f = 0; f < FRAMES; ++f) {
+        bool high = f < TRAIN ? f >= TRAIN / 2 : up;
+        bed[f] = high && f % 2 ? -0.25f : 0.25f;
+        scene[f] = f < TRAIN ? bed[f] * (high ? 2 : 0.5f) : 0;
+    }
+    const size_t chunks[] = {4096, 1, 27, 479, 480, 481, 1024};
+    for (size_t k = 0; k < sizeof chunks / sizeof *chunks; ++k) {
+        start(BH_FOLLOW | BH_RETRY, 1, -1, chunks[k]);
+        feed(BH_AUDIO, TRAIN);
+        feed(BH_FAULT, 0);
+        double anchor = s.gain;
+        CHECK(anchor == (float)sqrt(2.125));
+        if (k) {
+            /* A failed renderer during a ramp must make no difference. */
+            feed(BH_AUDIO, 11111);
+            feed(BH_FRESH, BH_DWELL);
+            feed(BH_SYNC, BH_WINDOW - 1);
+            feed(BH_WAIT, BH_MAX_LAG);
+            size_t from = (size_t)s.received - BH_MAX_LAG;
+            push(BH_AUDIO, 0, from, BH_MAX_LAG);
+            CHECK(s.mode == BH_CHANNELS && s.object_start == BH_NONE);
+        }
+        feed(BH_AUDIO, FRAMES - (size_t)s.received);
+        finish();
+        if (k) {
+            CHECK(!memcmp(out, baseline, sizeof baseline));
+            continue;
+        }
+        memcpy(baseline, out, sizeof baseline);
+        CHECK(!memcmp(out, scene, (TRAIN - BH_FADE) * sizeof(float)));
+        double prev = anchor;
+        for (int f = TRAIN; f < FRAMES; ++f) {
+            double g = out[f] / bed[f];
+            if (f < TRAIN + TICK) CHECK(g == anchor);
+            CHECK(g >= 0.5 && g <= 2 && (up ? g >= prev : g <= prev));
+            CHECK(fabs(20 * log10(g / prev)) <= 0.5 / BH_RATE + 0.0000011);
+            CHECK(fabs(20 * log10(g / anchor)) < 1.000001);
+            prev = g;
+        }
+        CHECK(fabs(20 * log10(prev / anchor) - (up ? 1 : -1)) < 0.000001);
+        CHECK(s.gain == prev);
+    }
+}
+
+static void confidence(void)
+{
+    for (int kind = 0; kind < 5; ++kind) {
+        /* Four observations, conflicting ratios, a quiet bed, an unseen
+         * level and LFE-only input must all leave the anchor alone. */
+        for (int f = 0; f < 2 * TRAIN; ++f) {
+            bool high = f >= (kind ? 5 : 6) * TICK;
+            bed[f] = high && f % 2 ? -0.25f : 0.25f;
+            if (f >= TRAIN && kind == 2) bed[f] *= 0.001f;
+            if (f >= TRAIN && kind == 3) bed[f] *= 0.1f;
+            float ratio = high ? 1.1f : 0.9f;
+            if (kind == 1 && high && f / TICK % 2) ratio = 1.5f;
+            scene[f] = bed[f] * ratio;
+        }
+        start(BH_FOLLOW, 1, kind == 4 ? 0 : -1, 89);
+        feed(BH_AUDIO, TRAIN);
+        feed(BH_FAULT, 0);
+        float gain = s.gain;
+        feed(BH_AUDIO, TRAIN);
+        finish();
+        for (int f = TRAIN; f < 2 * TRAIN; ++f) CHECK(out[f] == bed[f] * gain);
+    }
+}
+
 int main(void)
 {
     bh *unchanged = NULL;
@@ -235,6 +310,9 @@ int main(void)
     delayed();
     decisions();
     timeouts();
+    levels(false);
+    levels(true);
+    confidence();
     puts("PASS: opt-in policies, sample boundaries and delayed returns");
     return 0;
 }

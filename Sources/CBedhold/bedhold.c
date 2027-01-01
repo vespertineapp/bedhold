@@ -13,14 +13,28 @@
 #pragma STDC FP_CONTRACT OFF
 #endif
 
-enum { RING = BH_WINDOW + BH_MAX_LAG, TIMEOUT = 2 * BH_RATE };
+enum { RING = BH_WINDOW + BH_MAX_LAG, TIMEOUT = 2 * BH_RATE, INTERVAL = BH_RATE / 10 };
+
+struct profile {
+    uint64_t count;
+    double mean, m2;
+};
+
+struct follower {
+    struct profile bins[3][2];
+    float previous[BH_MAX_CHANNELS];
+    int frames;
+    double scene, bed, difference;
+    double anchor, gain, target;
+};
 
 struct bh {
     bh_status status;
     int channels, lfe;
     double scene_power, bed_power;
     int age, warm;
-    bool checking, quiet, retry, confirmed;
+    bool checking, quiet, retry, confirmed, follow;
+    struct follower level;
 
     /* From front: 'held' pairs, then 'queued - held' bed-only frames.
      * Both rings wrap together. One extra frame fits before each release. */
@@ -36,7 +50,7 @@ bh_error bh_create(bh **instance, int channels, int lfe)
 bh_error bh_create_with_options(bh **instance, int channels, int lfe, unsigned options)
 {
     if (!instance) return BH_ARGUMENT;
-    if (options & ~(unsigned)BH_RETRY) return BH_RANGE;
+    if (options & ~(unsigned)(BH_RETRY | BH_FOLLOW)) return BH_RANGE;
     if (channels < 1 || channels > BH_MAX_CHANNELS || lfe < -1 || lfe >= channels)
         return BH_RANGE;
     size_t samples = (size_t)channels * RING;
@@ -49,6 +63,7 @@ bh_error bh_create_with_options(bh **instance, int channels, int lfe, unsigned o
         .status = { .mode = BH_OBJECTS, .bed_start = BH_NONE,
                     .object_start = BH_NONE, .final_bed = BH_NONE, .gain = 1 },
         .channels = channels, .lfe = lfe, .retry = (options & BH_RETRY) != 0,
+        .follow = (options & BH_FOLLOW) != 0, .level = { .anchor = 1 },
         .bed = data, .scene = data + samples
     };
     *instance = b;
@@ -72,10 +87,65 @@ static size_t offset(const bh *b, size_t frame)
     return ((b->front + frame) % RING) * (size_t)b->channels;
 }
 
+/* Classify the bed in 100 ms intervals. Learn a log ratio only on ordinary
+ * object pairs. A failed renderer must never teach the gain estimator. */
+static void observe(bh *b, const float *bed, const float *scene)
+{
+    struct follower *p = &b->level;
+    if (!p->frames) p->bed = p->scene = p->difference = 0;
+    for (int c = 0; c < b->channels; ++c) {
+        if (c == b->lfe) continue;
+        double y = bed[c];
+        p->bed += y * y;
+        if (p->frames) {
+            double d = y - p->previous[c];
+            p->difference += d * d;
+        }
+        p->previous[c] = bed[c];
+        if (scene) {
+            double x = scene[c];
+            p->scene += x * x;
+        }
+    }
+    if (++p->frames < INTERVAL) return;
+    p->frames = 0;
+    double slots = (double)(INTERVAL * b->channels);
+    if (p->bed <= 1e-6 * slots) {
+        p->target = p->gain;
+        return;
+    }
+    double high = 0.5 * sqrt(p->difference / p->bed);
+    int band = high < 0.08 ? 0 : high < 0.4 ? 1 : 2;
+    struct profile *bin = &p->bins[band][p->bed >= 1e-3 * slots];
+    if (scene) {
+        if (p->scene <= 1e-6 * slots) return;
+        double db = 10 * log10(p->scene / p->bed);
+        double delta = db - bin->mean;
+        bin->mean += delta / (double)++bin->count;
+        bin->m2 += delta * (db - bin->mean);
+    } else {
+        /* Fall back toward the frozen estimate on unseen or variable material. */
+        p->target = p->anchor;
+        if (bin->count >= 5 && bin->m2 <= 0.35 * 0.35 * (double)bin->count) {
+            const double radius = 1.1220184543019633; /* 1 dB */
+            double target = pow(10, bin->mean / 20);
+            target = fmin(p->anchor * radius, fmax(p->anchor / radius, target));
+            p->target = fmin(2, fmax(0.5, target));
+        }
+    }
+}
+
 /* The output cursor belongs to this call only. */
 static void emit(bh *b, float **out, bool objects)
 {
     size_t i = offset(b, 0);
+    if (!objects && b->follow) {
+        struct follower *p = &b->level;
+        const double step = 1.00000119926; /* just under 0.5 dB/s at 48 kHz */
+        p->gain = fmin(p->gain * step, fmax(p->gain / step, p->target));
+        b->status.gain = (float)p->gain;
+        observe(b, b->bed + i, NULL);
+    }
     for (int c = 0; c < b->channels; ++c, ++i)
         *(*out)++ = objects ? b->scene[i] : b->bed[i] * b->status.gain;
     b->front = (b->front + 1) % RING;
@@ -103,9 +173,14 @@ static void fault(bh *b, float **out)
         uint64_t at = b->status.released + b->held;
         if (b->status.object_start == BH_NONE) b->status.bed_start = at;
         else b->status.final_bed = at;
-        if (at >= BH_RATE / 10 && b->scene_power > 1e-7 && b->bed_power > 1e-7) {
+        if (b->follow) b->status.gain = (float)b->level.anchor;
+        if (at >= INTERVAL && b->scene_power > 1e-7 && b->bed_power > 1e-7) {
             double ratio = sqrt(b->scene_power / b->bed_power);
             b->status.gain = (float)fmin(2, fmax(0.5, ratio));
+        }
+        if (b->follow) {
+            b->level.frames = 0;
+            b->level.anchor = b->level.gain = b->level.target = b->status.gain;
         }
         size_t n = b->held;
         for (size_t f = 0; f < n; ++f) {
@@ -189,6 +264,7 @@ static void judge(bh *b, float **out)
 
     b->status.object_start = b->status.released;
     b->status.mode = BH_OBJECTS;
+    b->level.frames = 0;
     for (size_t f = 0; f < BH_FADE; ++f) {
         float t = (float)(f + 1) / (float)BH_FADE;
         size_t i = offset(b, 0);
@@ -212,6 +288,7 @@ static void pair(bh *b, const float *scene, float **out)
         if (++b->held == BH_WINDOW) judge(b, out);
         return;
     }
+    if (b->follow) observe(b, b->bed + i, scene);
     for (int c = 0; c < b->channels; ++c, ++i) {
         double x = scene[c], y = b->bed[i];
         b->scene[i] = scene[c];
