@@ -16,22 +16,22 @@ can be a mistake.
 | Noise | 5 | 1 | 3 | 178 | 178 |
 | Speech envelope | 5 | 1 | 3 | 178 | 178 |
 | Moving object | 5 | 1 | 3 | 178 | 178 |
-| Independent noise | 5 | 1 | 3 | 178 | 338 |
-| Local difference - tone | 1 | 0 | 1 | — | 338 |
-| Local difference - speech envelope | 1 | 0 | 1 | — | 338 |
-| Local difference - moving object | 1 | 0 | 1 | — | 338 |
-| One marker - independent noise | 1 | 1 | 0 | 178 | — |
+| Independent noise | 5 | 1 | 3 | 178 | 178 |
+| Local difference - tone | 1 | 0 | 0 | — | — |
+| Local difference - speech envelope | 1 | 0 | 0 | — | — |
+| Local difference - moving object | 1 | 0 | 0 | — | — |
+| One marker - independent noise | 1 | 1 | 1 | 178 | 178 |
 | Silence | 1 | 0 | 0 | — | — |
 | Persistent level difference | 1 | 0 | 0 | — | — |
 | Silent scene | 1 | 0 | 0 | — | — |
 | Active scene over silence | 1 | 0 | 0 | — | — |
-| Inverted samples | 1 | 1 | 0 | 178 | — |
-| Wrong tone - 9 kHz | 1 | 1 | 0 | 178 | — |
-| Wrong tone - 750 Hz | 1 | 1 | 1 | 178 | 338 |
+| Inverted samples | 1 | 1 | 1 | 178 | 178 |
+| Wrong tone - 9 kHz | 1 | 1 | 1 | 178 | 178 |
+| Wrong tone - 750 Hz | 1 | 1 | 1 | 178 | 178 |
 
 Across the five repeated-fault tracks, returns went from **5 to 15 of 25**.
 Full scene output after the initial faults, excluding fades, went from
-14.06 to 32.10 seconds out of 75.
+14.06 to 32.26 seconds out of 75.
 
 ## Bed only
 

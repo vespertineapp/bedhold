@@ -134,16 +134,33 @@ the fade lengths or the order in which frames leave the queue.
 
 ### Later returns and uncertain comparisons
 
-With `BH_RETRY`, a fault in a returned scene still sends playback to the
-bed immediately. The old renderer cannot authorize a return. A player
-must supply a new `BH_FRESH`, the full warm-up and a new intact `BH_SYNC`.
-The restart's source position must be at least 48,000 frames past the
-fault. Time spent on the bed before starting the renderer counts.
-Unmatched bed received in advance does not shorten this interval.
+With `BH_RETRY` the initial attempt uses the same level rule, warm-up,
+sync and fade as the default. `BH_FRESH` charges the renderer before it
+can produce evidence. During a check, `attempts > 1` therefore means
+a previous renderer already spent a slot. Only then use the additional
+evidence below and the one-second cooldown.
+
+- A level failure, including a gap just over 1.5 dB, ends the initial
+  attempt. So does a fault or excessive lag during verification. Start
+  over with a fresh renderer. None of that evidence carries over.
+- A quiet window is inconclusive. `defer` releases that bed and keeps
+  the renderer warm. The next sync in the same attempt uses the same rule.
+  A timeout refunds a slot if the last complete window was quiet. With
+  no earlier charge, the next renderer still gets the default rule.
+  A timeout without that refund spends the slot.
+- A return spends a slot. A fault in a returned scene immediately fades
+  to channels. A new `BH_FRESH`, the full warm-up and an intact `BH_SYNC`
+  are required before returning again.
+
+On a retry, the restart's source position must be at least 48,000 frames
+past the **start of this channel interval** (`final_bed` if set, otherwise
+`bed_start`). A rejected renderer does not start a new interval. Time
+on the bed before opening the next renderer counts. Unmatched bed received
+in advance does not shorten the wait.
 
 This asymmetry limits switching without delaying a fault. Each accepted
 check has already secured 6,144 full scene frames between the two possible
-fades. After a loss the bed gets at least a second before another return.
+fades. After a return and another loss the bed gets at least a second.
 The three charged attempts cover the whole timeline. A success always
 costs one, so there can be at most three returns. The shortest sequence
 that changes the old limit starts with a fault at zero.
@@ -200,8 +217,8 @@ Apply these checks in order.
 The original timeout and projected lag checks apply throughout. A timeout
 refunds the attempt only if the last complete check was quiet. A later
 nonquiet deferral removes the refund. These thresholds are engineering
-choices. In the [controls](comparison.md), a wrong 750 Hz tone in place of
-500 Hz passed twice. Only the player can establish renderer integrity.
+choices. In the [controls](comparison.md), the initial level test accepted
+inversion and both wrong tones. Only the player can establish renderer integrity.
 
 ### Following the bed
 

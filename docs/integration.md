@@ -130,8 +130,8 @@ restarts during verification so a quiet window can be tried again.
 The loop above uses the defaults. With `BH_RETRY`, remove the
 `status.object_start is absent` condition. Keep the attempt check. Require
 a new renderer after each fault and continue marking every valid restart.
-You can start warming immediately. After losing a returned scene, allow
-one second from the fault before the next restart can count. A delayed
+You can start warming immediately. After any spent attempt, allow
+one second from the last switch to channels before a restart can count. A delayed
 scene must itself reach that point. More checks can release several bursts
 in a row. The maximum pending frames and per-call capacity stay the same.
 

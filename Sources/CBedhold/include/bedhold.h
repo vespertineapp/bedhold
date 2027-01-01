@@ -17,7 +17,7 @@ enum {
     BH_MAX_BLOCK = 4096,
     BH_FADE = 240,
     BH_DWELL = 6144,
-    BH_COOLDOWN = BH_RATE,  /* Minimum bed frames after losing a returned scene. */
+    BH_COOLDOWN = BH_RATE,  /* Minimum bed frames before a retry window. */
     BH_WINDOW = BH_DWELL + 2 * BH_FADE,
     BH_MAX_LAG = 4096,
     BH_MAX_OUTPUT = BH_MAX_BLOCK + BH_WINDOW + BH_MAX_LAG
@@ -49,7 +49,7 @@ typedef enum {
 typedef enum { BH_OBJECTS, BH_CHANNELS, BH_VERIFYING, BH_FINISHED } bh_mode;
 
 enum {
-    BH_RETRY = 1, /* Allow later returns and require more evidence when uncertain. */
+    BH_RETRY = 1, /* Default initial check. Stricter retries, including after a return. */
     BH_FOLLOW = 2 /* Adjust gain slowly using bed features learned from good pairs. */
 };
 
@@ -67,7 +67,11 @@ typedef struct {
 bh_error bh_create(bh **instance, int channels, int lfe);
 /* Zero options is bh_create. Unknown bits return BH_RANGE. With BH_RETRY,
  * send BH_FRESH after each loss, then mark intact restarts throughout
- * verification. All returns share the same three charged attempts. */
+ * verification. All returns share three charged attempts. A rejection,
+ * interruption or nonquiet timeout spends a slot. A quiet window defers
+ * judgment and a timeout after it refunds the slot. After a spent slot,
+ * a new attempt requires stronger evidence and its sync must be at least
+ * BH_COOLDOWN frames into the current stretch of channels. */
 bh_error bh_create_with_options(bh **instance, int channels, int lfe, unsigned options);
 void bh_destroy(bh *instance);
 bh_error bh_get_status(const bh *instance, bh_status *status);

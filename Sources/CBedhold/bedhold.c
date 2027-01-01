@@ -206,9 +206,24 @@ static void defer(bh *b, float **out, bool quiet, bool passed)
     while (b->held) emit(b, out, false);
 }
 
+/* BH_FRESH charges the current renderer up front. A quiet deferral
+ * stays in that attempt and a quiet timeout gives its slot back. */
+static bool retrying(const bh *b)
+{
+    return b->retry && b->status.attempts > 1;
+}
+
+static bool cooled(const bh *b)
+{
+    if (!retrying(b)) return true;
+    uint64_t loss = b->status.final_bed == BH_NONE ? b->status.bed_start : b->status.final_bed;
+    return b->status.released - loss >= BH_COOLDOWN;
+}
+
 static void judge(bh *b, float **out)
 {
     double candidate = 0, reference = 0;
+    bool strict = retrying(b);
     double cross = 0, dx = 0, dy = 0;
     for (int c = 0; c < b->channels; ++c) {
         if (c == b->lfe) continue;
@@ -218,7 +233,7 @@ static void judge(bh *b, float **out)
             double x = b->scene[i], y = b->bed[i] * b->status.gain;
             candidate += x * x;
             reference += y * y;
-            if (b->retry) {
+            if (strict) {
                 cross += x * y;
                 if (f) {
                     dx += (x - last_x) * (x - last_x);
@@ -240,7 +255,7 @@ static void judge(bh *b, float **out)
         return;
     }
     double gap = fabs(10 * log10(candidate / reference));
-    if (b->retry) {
+    if (strict) {
         double correlation = cross / sqrt(candidate * reference);
         /* Normalized first difference weights high frequencies. It does
          * not require the same channel gains in the two renders. */
@@ -347,9 +362,7 @@ bh_error bh_process(bh *b, bh_event event,
         ++b->status.attempts;
         b->age = b->warm = 0;
         b->checking = b->quiet = b->confirmed = false;
-    } else if (event == BH_SYNC && b->warm == BH_DWELL &&
-               (b->status.final_bed == BH_NONE ||
-                b->status.released - b->status.final_bed >= BH_COOLDOWN)) {
+    } else if (event == BH_SYNC && b->warm == BH_DWELL && cooled(b)) {
         b->checking = true;
     }
 

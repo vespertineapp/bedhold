@@ -72,14 +72,13 @@ sooner than 1.138 seconds after loss on this grid. The budget prevents a
 fourth or fifth return. The full scene count excludes both fades.
 
 Across these tracks, 5 of 25 losses recovered with the default policy
-and 15 of 25 with retries. Three separate single-fault tests raise the
-clean scene by 2.1 dB through the first comparison. All three recovered
-at the next marker with retries. None did with the default. Independent
-noise took an extra 160 ms and lost its return altogether with only
-one marker. A gap of 2.1 dB that persisted never passed. Inversion and
-a 9 kHz replacement failed the extra checks. Both policies accepted
-a 750 Hz replacement for 500 Hz. These are deliberate counterexamples
-to the idea that a level test can establish integrity.
+and 15 of 25 with retries. All single-fault cases got one renderer.
+A 2.1 dB mismatch ended that attempt for both policies, even if local
+to the opening check. Independent noise returned at 178 ms with either
+policy, even with only one marker. Both accepted inversion and 9 kHz and
+750 Hz replacements for 500 Hz. These deliberate counterexamples show
+why packet integrity must be checked separately. The stricter checks
+are exercised on later attempts in [the boundary tests](../tests/options.c).
 
 ### Bed-only level error
 
@@ -171,7 +170,7 @@ through 24 channels for the same fault, return and later fault. The
 [WAV checks](../tests/wav.py) cover 39 cases. The [stateful test](../tests/fuzz.c)
 uses 512 repeatable seeds, 41,472 calls, 12,362 rejected calls and 424
 returns with the default policy. Another 128 seeds with both options
-cover 20,608 calls, 5,549 rejected calls and 186 returns, including 62
+cover 20,608 calls, 5,537 rejected calls and 187 returns, including 67
 later returns. A second instance sees only accepted calls. Its samples
 and status must agree with the original through the drain. The
 [option tests](../tests/options.c) compare aligned runs to randomly split
@@ -180,7 +179,7 @@ ones with delayed rendering on all 24 layouts. See
 
 Run `sh tools/coverage.sh` with Clang, llvm-profdata and llvm-cov.
 For `bedhold.c` alone, the default and option suites with Apple LLVM 21
-covered 283/283 lines, 15/15 functions and 249/252 branch outcomes (98.81%).
+covered 290/290 lines, 17/17 functions and 255/258 branch outcomes (98.84%).
 `build/coverage/branches.txt` shows each outcome. The unexercised paths
 are the allocation-size overflow guard (unreachable for a valid layout
 on this machine), allocation failure (no forced failure), and reaching

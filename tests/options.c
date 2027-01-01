@@ -124,6 +124,57 @@ static void window(float level, double db, double rho, bool alternate)
     feed(BH_SYNC, BH_WINDOW);
 }
 
+/* A marginal pass needs no confirmation before a charged outcome, even
+ * when quiet evidence was discarded or a quiet timeout refunded the slot. */
+static void initial(void)
+{
+    static float reference[2 * (2 * BH_RATE + BH_DWELL + 2 * BH_WINDOW + 1)];
+    for (int quiet = 0; quiet <= 2; ++quiet) {
+        for (unsigned flag = 0; flag <= BH_RETRY; ++flag) {
+            start(flag, 2, -1, 773);
+            feed(BH_FAULT, 0);
+            feed(BH_FRESH, BH_DWELL);
+            if (quiet) window(0, 0, 0, false);
+            if (quiet == 2) {
+                feed(BH_AUDIO, 2 * BH_RATE + 1 - (size_t)s.received);
+                CHECK(s.mode == BH_CHANNELS && s.attempts == 0);
+                feed(BH_FRESH, BH_DWELL);
+            }
+            size_t at = (size_t)s.received;
+            window(0.1f, 1.2, 0, false);
+            CHECK(s.mode == BH_OBJECTS && s.object_start == at && s.attempts == 1);
+            finish();
+            size_t bytes = 2 * s.received * sizeof(float);
+            if (!flag) memcpy(reference, out, bytes);
+            else CHECK(!memcmp(reference, out, bytes));
+        }
+    }
+    /* No quiet decision to refund. Even without a return the next
+     * renderer owes the stricter evidence. */
+    start(BH_RETRY, 2, -1, 1536);
+    feed(BH_FAULT, 0);
+    feed(BH_FRESH, 2 * BH_RATE + 1);
+    CHECK(s.mode == BH_CHANNELS && s.attempts == 1);
+    feed(BH_FRESH, BH_DWELL);
+    window(0.1f, 1.2, 0, false);
+    CHECK(s.mode == BH_VERIFYING && s.attempts == 2);
+    window(0.1f, 1.2, 0, false);
+    CHECK(s.mode == BH_OBJECTS);
+    finish();
+}
+
+static void retry_after_rejection(size_t chunk)
+{
+    start(BH_RETRY, 2, -1, chunk);
+    feed(BH_FAULT, 0);
+    feed(BH_FRESH, BH_DWELL);
+    window(0.1f, 1.501, 1, false);
+    CHECK(s.mode == BH_CHANNELS && s.attempts == 1);
+    feed(BH_FRESH, BH_COOLDOWN - (size_t)s.received - 1);
+    feed(BH_SYNC, 1);
+    CHECK(s.released == BH_COOLDOWN && s.attempts == 2);
+}
+
 static void decisions(void)
 {
     const struct { float level; double db, rho; bool alternate; bh_mode mode; } cases[] = {
@@ -147,9 +198,7 @@ static void decisions(void)
         {0, 0, 1, false, BH_VERIFYING}
     };
     for (size_t k = 0; k < sizeof cases / sizeof *cases; ++k) {
-        start(BH_RETRY, 2, -1, 773);
-        feed(BH_FAULT, 0);
-        feed(BH_FRESH, BH_DWELL);
+        retry_after_rejection(773);
         window(cases[k].level, cases[k].db, cases[k].rho, cases[k].alternate);
         CHECK(s.mode == cases[k].mode);
         if (s.mode != BH_OBJECTS) {
@@ -158,15 +207,13 @@ static void decisions(void)
         }
         if (s.mode == BH_VERIFYING) {
             window(0.1f, 0, 1, false);
-            CHECK(s.mode == BH_OBJECTS && s.object_start == BH_DWELL + BH_WINDOW);
+            CHECK(s.mode == BH_OBJECTS && s.object_start == BH_COOLDOWN + BH_WINDOW);
         }
         finish();
     }
 
     for (int reset = 0; reset < 3; ++reset) {
-        start(BH_RETRY, 2, -1, 41);
-        feed(BH_FAULT, 0);
-        feed(BH_FRESH, BH_DWELL);
+        retry_after_rejection(41);
         window(0.1f, 0, 0, false);
         CHECK(s.mode == BH_VERIFYING);
         if (reset == 0) window(0, 0, 0, false);
@@ -192,10 +239,8 @@ static void bands(void)
     const double high[] = {0.099, 0.101, 0.249, 0.251};
     const bh_mode want[] = {BH_OBJECTS, BH_VERIFYING, BH_VERIFYING, BH_CHANNELS};
     for (int i = 0; i < 4; ++i) {
-        start(BH_RETRY, 2, -1, 601);
-        feed(BH_FAULT, 0);
-        feed(BH_FRESH, BH_DWELL);
-        for (int f = BH_DWELL; f < BH_DWELL + BH_WINDOW; ++f) {
+        retry_after_rejection(601);
+        for (int f = BH_COOLDOWN; f < BH_COOLDOWN + BH_WINDOW; ++f) {
             bed[2*f] = 1;
             bed[2*f+1] = 0;
             scene[2*f] = (float)sqrt(1 - high[i] * high[i]);
@@ -236,15 +281,13 @@ static void delayed(void)
 static void timeouts(void)
 {
     for (int quiet = 0; quiet <= 1; ++quiet) {
-        start(BH_RETRY, 2, -1, 1024);
-        feed(BH_FAULT, 0);
-        feed(BH_FRESH, BH_DWELL);
+        retry_after_rejection(1024);
         window(0, 0, 0, false);
         if (!quiet) window(0.1f, 2, 1, false);
-        feed(BH_AUDIO, 2 * BH_RATE - (size_t)s.received);
-        CHECK(s.mode == BH_VERIFYING && s.attempts == 1);
+        feed(BH_AUDIO, 2 * BH_RATE + BH_DWELL + BH_WINDOW - (size_t)s.received);
+        CHECK(s.mode == BH_VERIFYING && s.attempts == 2);
         feed(BH_AUDIO, 1);
-        CHECK(s.mode == BH_CHANNELS && s.attempts == 1 - quiet);
+        CHECK(s.mode == BH_CHANNELS && s.attempts == 2 - quiet);
         finish();
     }
 }
@@ -401,6 +444,7 @@ int main(void)
     const size_t chunks[] = {1, 17, 239, 240, 241, 997, 1536, 4096};
     for (size_t i = 0; i < sizeof chunks / sizeof *chunks; ++i) repeats(chunks[i]);
     delayed();
+    initial();
     decisions();
     bands();
     timeouts();

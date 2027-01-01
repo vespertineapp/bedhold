@@ -42,7 +42,7 @@ combination of the following flags. Other bits give `BH_RANGE`.
 
 | Flag | Effect |
 | --- | --- |
-| `BH_RETRY` | Permit later attempts after a return. Check correlation and spectral balance. A marginal comparison can wait for another intact sync. |
+| `BH_RETRY` | Allow multiple returns. After a charged attempt check correlation and spectral balance. A marginal comparison can wait for another intact sync. |
 | `BH_FOLLOW` | Adjust the bed gain gradually using a model learned from ordinary pairs. The adjustment excludes LFE from its measurements. All channels use the same gain. |
 
 Options last for the entire timeline. See the [thresholds and trade-offs](method.md#optional-policies).
@@ -93,9 +93,10 @@ after a successful end.
 | `BH_SYNC` | During verification at an intact restart in the scene | Start a check if already warm. An early marker is ignored. Another marker during a check leaves the current window in place. |
 | `BH_END` | Once, after draining the renderer | Emit a fully paired scene tail unchanged. Treat missing scene as a fault, or release an incomplete candidate on the bed. Enter finished mode. |
 
-With `BH_RETRY`, the renderer can warm up immediately after a later fault.
-The next sync can open a window only at a scene position at least
-`BH_COOLDOWN` frames past that fault. Early markers have no effect. Mark
+With `BH_RETRY`, use the default rule until an attempt succeeds or ends
+without a refund. Later renderers can warm up immediately. Their sync can
+open a window only at least `BH_COOLDOWN` scene frames into the current
+channel interval. Early markers have no effect. Mark
 all intact restarts while verifying, even after a complete check. A deferred
 window plays entirely on channels. A timeout refunds the attempt only if
 the last completed comparison was quiet.
