@@ -102,82 +102,29 @@ On success set `object_start = P`. Use the same fade formula for
 `i = 0 … 239`, with `f = P + i`, `N = 240`, from `R` to the fresh scene.
 Emit the following 6,144 scene frames and keep 240 pairs available for a
 later fault. The decision thus releases 6,384 frames before any remaining
-input in the call. That later fault sets `final_bed` and closes the return
-path for this timeline.
+input in the call. A later fault sets `final_bed`. By default the rest of
+the timeline plays on channels.
 
-## Budgets and design choices
+## Checked retries
 
-At 48 kHz a millisecond is 48 frames. The timings below are engineering
-judgements carried over from the player. No listening test established an
-optimal fade, threshold or delay.
+Pass [`BH_RETRY`](api.md#ownership) to allow more than one return.
+Both policies charge `BH_FRESH` immediately and share the same limit
+of three charged attempts per timeline. An attempt ends on success,
+rejection, fault, excessive lag or timeout. The timeout occurs before
+bed frame 96,001 of the attempt. Only a timeout with a quiet window as
+the latest completed comparison refunds a charge.
 
-| Choice | Reason and trade-off |
-| --- | --- |
-| 48 kHz, 1–24 channels | One common player clock, room for large speaker layouts, bounded storage. No resampling or channel inference. |
-| 240 pairs (5 ms) | Short look-behind for the transition, paid as steady latency. A short opening uses only the available pairs. |
-| 4,800 frames (100 ms), sums above 10⁻⁷, gain 0.5–2 | Avoid basing a large correction on a tiny opening or near-zero energy. Clamp either direction to about 6 dB. |
-| Sample magnitude ≤ 64 | Reject implausible PCM while leaving room above nominal full scale. This guard does not guarantee unclipped output. |
-| 6,144 pairs (128 ms) before and after the return fade | Require continuous evidence on both sides of a restart. The 6,624-pair window adds the 240-frame return and a 240-frame reserve to the later dwell. |
-| −70 and −60 dBFS | With a full-scale sample of 1, the mean-square floors are 10⁻⁷ and 10⁻⁶. The wider candidate allowance defers very quiet comparisons while rejecting a much louder result. |
-| 1.5 dB | Exact returns in the player’s short tests differed from the frozen reference by 0.04–0.99 dB. The extra margin is a judgement. The test cannot check placement or polarity. |
-| 4,096 frames per input and up to 4,096 frames of lag | Bound work and storage while allowing delayed blocks. Lag is tested on the projected balance of the whole call before accepting a return. |
-| 96,000 bed frames (2 s), three attempts, one return | Bound each attempt and limit repeated switches. Before accepting bed frame 96,001 of an attempt, abandon it. A timeout after any inconclusive quiet window refunds that attempt. A fault, lag or failed level check gives no refund. |
+Until a charge is spent, use the default test above. With retry enabled,
+`attempts > 1` during verification means an earlier renderer spent a
+charge. The new renderer still needs 6,144 fresh pairs. A sync can open
+a window only once 48,000 frames have been released since the latest
+loss (`final_bed` if set, otherwise `bed_start`). A rejection leaves that
+clock running. Unmatched bed received in advance does not count.
 
-A refund means three is a limit on **charged** attempts. A long quiet track
-can start more renderers. The player can choose to stop trying sooner.
-
-## Optional policies
-
-The rules above describe the original constructors. The two
-[options](api.md#ownership) work independently. Neither changes the rings,
-the fade lengths or the order in which frames leave the queue.
-
-### Later returns and uncertain comparisons
-
-With `BH_RETRY` the initial attempt uses the same level rule, warm-up,
-sync and fade as the default. `BH_FRESH` charges the renderer before it
-can produce evidence. During a check, `attempts > 1` therefore means
-a previous renderer already spent a slot. Only then use the additional
-evidence below and the one-second cooldown.
-
-- A level failure, including a gap just over 1.5 dB, ends the initial
-  attempt. So does a fault or excessive lag during verification. Start
-  over with a fresh renderer. None of that evidence carries over.
-- A quiet window is inconclusive. `defer` releases that bed and keeps
-  the renderer warm. The next sync in the same attempt uses the same rule.
-  A timeout refunds a slot if the last complete window was quiet. With
-  no earlier charge, the next renderer still gets the default rule.
-  A timeout without that refund spends the slot.
-- A return spends a slot. A fault in a returned scene immediately fades
-  to channels. A new `BH_FRESH`, the full warm-up and an intact `BH_SYNC`
-  are required before returning again.
-
-On a retry, the restart's source position must be at least 48,000 frames
-past the **start of this channel interval** (`final_bed` if set, otherwise
-`bed_start`). A rejected renderer does not start a new interval. Time
-on the bed before opening the next renderer counts. Unmatched bed received
-in advance does not shorten the wait.
-
-This asymmetry limits switching without delaying a fault. Each accepted
-check has already secured 6,144 full scene frames between the two possible
-fades. After a return and another loss the bed gets at least a second.
-The three charged attempts cover the whole timeline. A success always
-costs one, so there can be at most three returns. The shortest sequence
-that changes the old limit starts with a fault at zero.
-
-```text
-FRESH + 6144 pairs, SYNC + 6624 pairs     return at 6144
-FAULT at 12768, FRESH + 47999 pairs
-SYNC + 1 pair                             too early, still on channels
-SYNC + 6624 pairs                         return at 60768
-```
-
-**Evidence.** Keep the window length fixed. Shortening it would spend
-the dwell or fade reserve. Holding two windows at once would exceed the
-queue budget. Instead, vary the number of complete windows and play the
-bed for every inconclusive one. Every successful fade starts at the
-marker of the window that actually passed. A sync during a window never
-restarts the check.
+For example, a fault at frame zero can lead to a return at 6,144.
+If the scene fails at 12,768, the earliest retry marker is 60,768.
+Each check holds one window. When Bedhold defers, it releases the bed
+and waits for another intact restart in the same attempt.
 
 For non-LFE samples, use the scaled bed `R` and fresh scene `S`. Let
 `Δ` subtract the previous frame of the same channel, omitting the first
@@ -214,52 +161,5 @@ Apply these checks in order.
    A quiet window or a mismatch clears that evidence.
 5. Accept a stronger pass directly.
 
-The original timeout and projected lag checks apply throughout. A timeout
-refunds the attempt only if the last complete check was quiet. A later
-nonquiet deferral removes the refund. These thresholds are engineering
-choices. In the [controls](comparison.md), the initial level test accepted
-inversion and both wrong tones. Only the player can establish renderer integrity.
-
-### Following the bed
-
-With `BH_FOLLOW`, the cumulative frozen estimate at each fault remains
-the anchor. The extra estimator learns from **ordinary paired** frames
-only. It does not train on warm-up, checked windows or bed output.
-It discards partial intervals at a transition between objects and bed.
-
-For each 4,800-frame interval compute bed energy and `h(B)` above, omitting
-LFE. Divide energy by 4,800 times the full channel count for the level.
-Group the bed into six bins by two cuts in `h` (0.08 and 0.4) and one
-level cut (mean square 0.001). Equality goes to the higher bin. During
-object playback, skip intervals where either mix has mean square at most
-10⁻⁶. For the rest, keep the count, running mean and sum of squared
-deviations from the mean of the non-LFE energy ratio in dB.
-
-During bed playback, classify each completed interval from the bed alone.
-If the bed is too quiet, hold the current gain. If a bin has fewer than
-five observations or population standard deviation above 0.35 dB, move
-back toward the anchor. Otherwise let `a` be the anchor in dB and `m` the
-bin mean. Target the midpoint `(a + m) / 2`, limited to `a ± 0.75 dB`
-and to the original linear range 0.5–2. The next frame can start moving
-toward this target.
-
-The midpoint minimizes the larger distance to the two estimates. **If**
-the required gain in dB lies between them, the unclipped midpoint has
-error at most `abs(a − m) / 2`. Clipping and slew add at most their
-respective distances from the midpoint and the target. Outside that
-assumption there is no bound on error against a missing scene. For the
-same history and bed, a renderer could equally well have become louder
-or softer. What is bounded is the change from the anchor. Any interval
-of unweighted bed energy changes by at most 0.75 dB relative to its
-frozen version within one bed run, since each squared multiplier lies
-within the corresponding power bounds. This does not bound a filtered
-loudness difference from a different signal.
-
-On each emitted bed frame, clamp the target between the previous linear
-gain divided and multiplied by 1.00000119926. This is just under 0.5 dB
-per second at 48 kHz in double precision. Round to float for playback.
-A check uses the gain at the start of its window, constant through a
-successful return fade. If it fails, all withheld bed frames advance
-the estimator as they leave the queue. A later fault measures a new
-anchor and uses the ordinary fault fade. The slew limit applies within
-each bed run. No estimator reads the caller's block size.
+In the [controls](comparison.md), the initial level test accepted inversion
+and both wrong tones. The player must still check renderer integrity.

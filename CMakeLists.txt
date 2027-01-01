@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 cmake_minimum_required(VERSION 3.16)
-project(Bedhold VERSION 0.1.0 LANGUAGES C)
+project(Bedhold VERSION 0.2.0 LANGUAGES C)
 include(GNUInstallDirs)
 
 add_library(bedhold STATIC Sources/CBedhold/bedhold.c)

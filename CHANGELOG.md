@@ -1,14 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (unreleased)
 
-- Added optional retries after a later fault and extra checks for uncertain
-  matches. Three charged attempts still cover the whole track.
-- Added an independent option for small, slow bed gain changes using
-  ratios learned from healthy pairs. The original C and Swift constructors
-  keep their behavior.
-- Added a [synthetic comparison](docs/comparison.md), including cases
-  where each option does worse.
+- C and Swift players can enable checked retries with `BH_RETRY` or
+  `.retry`. After a spent attempt, a return needs a second on channels
+  and a stricter check. Three charged attempts cover the whole track.
+- The default still allows one return. Existing constructors are unchanged.
+- Added [synthetic comparisons](docs/comparison.md) and
+  [stream measurements](docs/measurements.md#measurements-in-vespertine).
 
 ## 0.1.0 (2026-12-31)
 

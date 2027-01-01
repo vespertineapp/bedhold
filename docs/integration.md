@@ -41,72 +41,22 @@ Measure underruns in the actual player.
 
 ## A decode loop
 
-This example uses aligned blocks while the scene is healthy. The renderer
-adapter returns contiguous valid spans, waits, or faults. Split a block at
-every event, including a restart inside a packet. Never pass suspect render
-samples. The event applies to the **next** frame.
-
-```text
-track = create(channels, lfe)
-status = snapshot(track)
-
-submit(event, bed, scene):
-    start = status.released
-    result, n = process(track, event, bed, scene, scratch, BH_MAX_OUTPUT)
-    if result != BH_OK:
-        return result                         # no counters moved
-    status = snapshot(track)
-    queue.copy(start, scratch.prefix(n * channels), status)
-    return BH_OK
-
-while a bed span is available:
-    bed = peek_contiguous_span(up_to = BH_MAX_BLOCK)
-    if bed is damaged:
-        stop or replace the missing interval on the same clock
-
-    if status.mode == BH_CHANNELS:
-        if status.object_start is absent and status.attempts < 3
-           and queue has lead and a clean candidate can start here:
-            renderer = new_renderer_at(bed.start)
-            require submit(BH_FRESH, [], []) == BH_OK
-        else:
-            require submit(BH_AUDIO, bed, []) == BH_OK
-            consume(bed)
-            continue
-
-    span = renderer.next_contiguous_span(bed)   # split bed at span boundary
-    bed = span.bed
-    if span.failed:
-        event, scene = BH_FAULT, []
-    else if span.delayed:
-        event, scene = BH_WAIT, []
-    else:
-        event = BH_AUDIO
-        if status.mode == BH_VERIFYING and span.valid_restart:
-            event = BH_SYNC
-        scene = span.scene
-
-    result = submit(event, bed, scene)
-    if result == BH_SAMPLE and bed is independently known good:
-        result = submit(BH_FAULT, bed, [])
-    if result == BH_ALIGNMENT and primary lag would exceed the limit:
-        result = submit(BH_FAULT, bed, [])     # this player gives up here
-    require result == BH_OK
-    consume(bed)
-    if status.mode == BH_CHANNELS:
-        discard renderer and any leftover scene
-
-drain any valid delayed scene in order with empty bed, splitting at syncs
-require submit(BH_END, [], []) == BH_OK
-destroy(track)
-```
-
-The pseudocode chooses a fault on excessive primary lag. A player with
-more time can drain valid scene before retrying the unconsumed bed. Never
-treat a scene that runs **ahead** as a lag error. Fix the timestamps or
-supply the missing bed. When verification lags too far, the library
-abandons the candidate and emits the bed in a successful call. Check the
-new mode before using any further samples from that renderer.
+1. Split input at faults and intact restarts. Each event applies to the
+   next frame. Keep both inputs within `BH_MAX_BLOCK`.
+2. While rendering, send aligned spans with `BH_AUDIO`. For a delay,
+   send bed alone with `BH_WAIT`, then supply the owed scene in order.
+   At a failure, send `BH_FAULT` with bed alone. Never pass suspect samples.
+3. On channels, send bed with `BH_AUDIO`. If the queue has enough lead,
+   a new renderer can start with `BH_FRESH` when `attempts < 3` and
+   `object_start == BH_NONE` under the default policy.
+4. While verifying, keep feeding pairs. Use `BH_SYNC` at every intact
+   restart. Discard the candidate if the mode goes back to `BH_CHANNELS`.
+5. After each successful call, queue the returned frames starting at the
+   previous `released` position and save the new status. On error no
+   input was consumed. Fix a scene that runs ahead. For excessive primary
+   lag, drain valid scene or report a fault with the unconsumed bed.
+6. Drain any remaining valid scene with empty bed, splitting at restarts.
+   Send an empty `BH_END`, queue its output and destroy the handle.
 
 **Example of delay.** Submit 960 pairs. The queue receives 720 scene
 frames. Send 480 bed frames with `BH_WAIT` and receive zero. A later
@@ -125,15 +75,20 @@ restart identified by the renderer. The demo can assume one after exactly
 6,144 pairs because it generated the entire signal. Keep flagging valid
 restarts during verification so a quiet window can be tried again.
 
-## Using the options
+## Checked retries
 
-The loop above uses the defaults. With `BH_RETRY`, remove the
-`status.object_start is absent` condition. Keep the attempt check. Require
-a new renderer after each fault and continue marking every valid restart.
-You can start warming immediately. After any spent attempt, allow
-one second from the last switch to channels before a restart can count. A delayed
-scene must itself reach that point. More checks can release several bursts
-in a row. The maximum pending frames and per-call capacity stay the same.
+Create the track with `BH_RETRY` in C or `options: .retry` in Swift.
+On channels, keep the `attempts < 3` check and omit the test for a
+previous return. Each attempt needs a new renderer. Keep marking
+intact restarts even after a complete window. A marginal pass may
+need confirmation at another restart.
+
+After a spent attempt, the next check needs 48,000 released frames
+since the latest loss and 6,144 pairs from the new renderer. A failed
+check does not reset the loss position. You can save decoding work by
+waiting until Bedhold has released 41,856 bed frames before
+starting warm-up. Starting earlier is allowed. A fault during verification
+spends the attempt. See the [decision rules](method.md#checked-retries).
 
 For a listener display, compare the previous snapshot with the new one
 after every successful call. Queue changes to `bed_start` and `final_bed`
@@ -142,23 +97,18 @@ an object marker 240 frames later. A later return replaces the previous
 return position in the snapshot. The final snapshot alone cannot recover
 the history. A player that needs just one return can omit `BH_RETRY`.
 
-With `BH_FOLLOW`, use the output samples directly. The gain can move during
-a call. Applying the last reported gain again would scale them twice.
-Leave the option off if the mapping between the two mixes can change
-independently of the bed or if you need a fixed reference.
-
 ## Seeking and the display
 
 A seek changes the decoding history. For the same samples as uninterrupted
 playback, flush the player queue, discard stale status, recreate both decoders
-and Bedhold with the same options, and replay the same events from the source origin. Drop output
-whose **released frame positions** precede the target. Keep any suffix
-of a burst that crosses it. A fast start at the target creates a new
+and Bedhold with the same options, and replay the events from the source
+origin. Drop output whose **released frame positions** precede the target.
+Keep any suffix of a burst that crosses it. A fast start creates a new
 timeline with a new gain history, warm-up and return budget. Do the same
 on a change of speaker layout. Never join unrelated tracks in one instance
 unless you intend to share the attempt budget and gain history.
 
-With the default policy, drive the label from source positions reaching the speakers. Switch to
+With the default policy, use the position reaching the speakers. Switch to
 **Channels** at `bed_start`, to **Objects** at `object_start + BH_FADE`,
 then back to **Channels** at `final_bed`. Test for absent markers before
 doing arithmetic. The [C++ example](../examples/playhead.cpp) walks a

@@ -36,5 +36,5 @@ Another example is [RFC 6716 §4.5 (2012)](https://www.rfc-editor.org/rfc/rfc671
 where Opus uses redundant audio and short crossfades for some coding
 mode transitions. The [FFmpeg 7.1 DTS decoder](https://www.ffmpeg.org/doxygen/7.1/dcadec_8c_source.html#l00276)
 shows the fallback to a core stream. These examples address related
-parts of the handoff. The [comparison](docs/measurements.md#synthetic-comparison)
-also identifies the source of its loudness filters.
+parts of the handoff. See the [synthetic comparison](docs/measurements.md#synthetic-comparison)
+for cases where a level check accepts the wrong signal.

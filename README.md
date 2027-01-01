@@ -1,11 +1,10 @@
 # Bedhold
 
-When the data that places sounds around a room is damaged, the same
-stream may still carry an intact channel mix, the **bed**.
-Bedhold fades to that mix at the same sample position, using a gain
-measured before the fault. By default it can fade back once after checking a
-fresh render. It was made for [Vespertine](https://vespertineapp.com), the free
-Mac music player, where it arrives in version 1.5.
+Bedhold keeps audio playing when a renderer loses the data that places
+sounds around the room. It fades from rendered objects to the intact
+channel mix (the **bed**) at the same source position. The bed keeps
+the gain measured before the fault. By default, Bedhold can fade back
+to objects once per track. It was built for [Vespertine](https://vespertineapp.com).
 
 ![The decoder supplies a rendered scene and the channel bed. Bedhold pairs the two mixes and sends one output to the speakers.](docs/images/path.svg)
 
@@ -16,6 +15,26 @@ Mac music player, where it arrives in version 1.5.
   <a href="docs/method.md">How it works</a> ·
   <a href="docs/measurements.md">Measurements</a>
 </p>
+
+## Checked retries
+
+If objects fail again after a return, your player can start a fresh
+renderer and fade back when it passes a new check. Retries are off by
+default. Enable them when creating the track.
+
+- C uses `bh_create_with_options(&track, 2, -1, BH_RETRY)`.
+- Swift uses `try Bedhold(channels: 2, options: .retry)`.
+
+The initial level check stays the same. After a spent attempt, a return
+needs at least one second on channels since the latest loss. Bedhold
+also checks correlation and frequency balance. A marginal match needs
+another passing window. [Mark each intact restart](docs/integration.md#checked-retries)
+while the renderer is being checked.
+
+**The track has three attempts.** A return, rejection, interruption or
+excessive lag spends one. A two-second timeout spends one unless the
+last completed window was quiet. If the last attempt fails, playback
+stays on channels. If it succeeds, objects play until the next loss.
 
 ## Try it in a minute
 
@@ -41,7 +60,7 @@ stay on channels. A fresh start requests a check, with no guarantee of
 return. The example assumes no LFE and clips to PCM16 when writing.
 
 ```sh
-build/bedhold-wav build/demo/scene.wav build/demo/bed.wav 48000 out.wav 137856
+build/bedhold-wav build/demo/scene.wav build/demo/bed.wav 48000 build/another-output.wav 137856
 ```
 
 ## Use it in a player
@@ -108,29 +127,8 @@ try output.withUnsafeMutableBufferPointer { out in
 }
 ```
 
-For longer streams, see the [worked player loop](docs/integration.md#a-decode-loop)
+For longer streams, see the [decode loop](docs/integration.md#a-decode-loop)
 and the [C++ playhead example](examples/playhead.cpp).
-
-## Optional retries and gain adjustment
-
-Use `bh_create_with_options(&track, 2, -1, BH_RETRY | BH_FOLLOW)` or
-`try Bedhold(channels: 2, options: [.retry, .follow])`. You can enable
-either option alone. The original constructors keep the original behavior.
-
-- **Retry** preserves the initial level check. After a charged success
-  or failure, later checks require at least a second on channels and
-  stronger evidence. Some need two complete windows. Three charged
-  attempts cover the entire track. A quiet timeout refunds its slot.
-- **Follow** learns which gain ratios recur at different bed levels and
-  frequencies. It can move up to 0.75 dB from the frozen estimate, at
-  most 0.5 dB per second on channels, subject to float rounding.
-
-On five [synthetic tracks](docs/comparison.md), returns rose from 5 to
-15 across 25 faults. In nine separate bed-only tests, mean absolute
-ten-second level error fell from 0.281 to 0.200 LU. A changed relationship
-between the mixes made one test worse. A single restart could also be
-insufficient. See the [method](docs/method.md#optional-policies) and
-[player changes](docs/integration.md#using-the-options) before opting in.
 
 ## Guarantees and tests
 
@@ -138,37 +136,20 @@ insufficient. See the [method](docs/method.md#optional-policies) and
 | --- | --- |
 | A clean paired stream drains unchanged, even with a delayed renderer. | [Latency and end](tests/test.c#L159) |
 | A fault preserves source positions, with up to 5 ms of fade and a bed gain of 0.5–2. | [Fade samples](tests/test.c#L76) · [Gain limits](tests/test.c#L101) |
-| Splitting the same aligned timeline into different blocks preserves samples. | [All block sizes in mono](tests/test.c#L231) |
+| Splitting the same aligned timeline into different blocks preserves samples. | [All block sizes in mono](tests/test.c#L231) · [Random splits](tests/options.c#L325) |
 | A return requires a complete level check. A quiet comparison can defer it. | [Acceptance boundaries](tests/test.c#L255) · [Quiet windows](tests/test.c#L304) |
-| A late candidate cannot slip through. By default a fault after a return stays on channels. A retry requires a new renderer and another full check. | [Full rings](tests/test.c#L364) · [Two faults](tests/test.c#L231) · [Optional policies](tests/options.c) |
-| Rejected calls leave the timeline unchanged. | [Invalid inputs](tests/test.c#L418) · [Stateful fuzzing](tests/fuzz.c) |
+| A late candidate cannot slip through. By default a fault after a return stays on channels. A retry requires a new renderer and another full check. | [Full rings](tests/test.c#L364) · [Two faults](tests/test.c#L215) · [Three returns](tests/options.c#L67) |
+| Rejected calls leave the timeline unchanged. | [Invalid inputs](tests/test.c#L418) · [Stateful fuzzing](tests/fuzz.c#L38) |
 
 ## Limits
 
-Bedhold cannot repair a damaged bed, detect a missed update or verify
-object positions. It needs access to both mixes. The standalone tests use
-synthetic signals.
+The player must check packet integrity and supply aligned audio. Bedhold
+cannot repair a damaged bed or verify object positions. An inverted signal
+or the wrong tone can pass the initial level check. See the
+[synthetic controls](docs/comparison.md) and
+[stream measurements](docs/measurements.md#measurements-in-vespertine).
 
-In the [Vespertine stream tests](docs/measurements.md#measurements-in-vespertine),
-retry and the default each matched Vespertine `a9e9de3a` bit for bit on
-37 damaged copies. Both returned on **25 of 37** at the same frames,
-with 39.513 seconds of full object audio out of 50.
-
-On three 180-second tracks with five spaced faults, retry increased
-returns from one to three and full object time from about 54 to 130–131
-seconds per track. Mean ten-second loudness error fell on all three.
-Two peaks rose slightly. A hit during cooldown cost no attempt in the
-test adapter. An interrupted check cost one, leaving two returns.
-Losing the scene after spending all three attempts left the rest on
-channels.
-
-Across the short inputs and three long fault patterns, all 166 accepted
-returns matched the clean samples after the fade. All 24 clean comparisons
-matched the player bit for bit. The initial level test also accepted
-inversion and wrong tones in synthetic controls. The caller must check
-packet integrity. These tests did not assess audibility.
-
-## Credit and licence
+## Credit and license
 
 Please credit **Bedhold, by Alexander Szeremeta (Vespertine)** and link to
 [vespertineapp.com](https://vespertineapp.com). [Citation](CITATION.cff)
@@ -176,7 +157,7 @@ Please credit **Bedhold, by Alexander Szeremeta (Vespertine)** and link to
 
 Copyright © 2026 Alexander Szeremeta. Licensed under the
 [Apache License, Version 2.0](LICENSE). You can use Bedhold in open and
-closed players, and change it. When you ship it, include the licence, pass
+closed players, and change it. When you ship it, include the license, pass
 on the [NOTICE](NOTICE) with your credits, and mark the files you changed.
 
 Dolby, Dolby Atmos, Dolby TrueHD and Dolby Digital Plus are trademarks of
