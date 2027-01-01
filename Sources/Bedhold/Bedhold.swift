@@ -48,7 +48,6 @@ public final class Bedhold {
         public let rawValue: UInt32
         public init(rawValue: UInt32) { self.rawValue = rawValue }
         public static let retry = Options(rawValue: UInt32(BH_RETRY))
-        public static let follow = Options(rawValue: UInt32(BH_FOLLOW))
     }
 
     public struct Status {
@@ -81,7 +80,7 @@ public final class Bedhold {
         try self.init(channels: channels, lfe: lfe, options: [])
     }
 
-    /// Opt in separately to checked retries and bed-only gain adjustment.
+    /// Use .retry to allow more than one checked return per timeline.
     public init(channels: Int, lfe: Int? = nil, options: Options) throws {
         guard (1...Int(BH_MAX_CHANNELS)).contains(channels),
               lfe.map({ (0..<channels).contains($0) }) ?? true else { throw Failure.range }

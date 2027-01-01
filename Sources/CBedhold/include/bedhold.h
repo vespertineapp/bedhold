@@ -29,7 +29,7 @@ typedef struct bh bh;
 typedef enum {
     BH_OK,
     BH_ARGUMENT,   /* Missing pointer or data incompatible with the event. */
-    BH_RANGE,      /* Invalid layout, event, block length or timeline overflow. */
+    BH_RANGE,      /* Invalid layout, options, event, block length or timeline overflow. */
     BH_MEMORY,     /* Creation could not reserve the two rings. */
     BH_STATE,      /* Event unavailable in this mode or after BH_END. */
     BH_ALIGNMENT,  /* Scene ahead of bed or primary lag above BH_MAX_LAG. */
@@ -49,8 +49,7 @@ typedef enum {
 typedef enum { BH_OBJECTS, BH_CHANNELS, BH_VERIFYING, BH_FINISHED } bh_mode;
 
 enum {
-    BH_RETRY = 1, /* Default initial check. Stricter retries, including after a return. */
-    BH_FOLLOW = 2 /* Adjust gain slowly using bed features learned from good pairs. */
+    BH_RETRY = 1 /* Use stricter checks on later attempts and allow multiple returns. */
 };
 
 typedef struct {

@@ -1,6 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* Deterministic stereo PCM. The clean track is available to the scorer only
- * during a loss. Compile with -DORIGINAL to use just the 0.1.0 API. */
+/* Deterministic stereo PCM. Compile with -DORIGINAL for the 0.1.0 API. */
 #include "bedhold.h"
 #include <math.h>
 #include <stdio.h>
@@ -11,8 +10,8 @@
     fprintf(stderr, "%s:%d: %s\n", __func__, __LINE__, #x); exit(1); \
 } } while (0)
 
-enum { SECOND = BH_RATE, TRAIN = 10 * SECOND, TOTAL = TRAIN + 30 * SECOND,
-       PERIOD = 3 * SECOND, FRESH = 2400, RESTART = FRESH + BH_DWELL, STRIDE = 7680 };
+enum { SECOND = BH_RATE, PERIOD = 3 * SECOND, TOTAL = SECOND + 5 * PERIOD,
+       FRESH = 2400, RESTART = FRESH + BH_DWELL, STRIDE = 7680 };
 static const double tau = 6.283185307179586;
 static float bed[2 * TOTAL], scene[2 * TOTAL], output[2 * TOTAL];
 static bh *track;
@@ -147,108 +146,11 @@ static void recovery(const char *name, enum sound source, enum event event,
     finish();
 }
 
-/* ITU-R BS.1770-5 Annex 1, Tables 1 and 2 at 48 kHz. Continuous filters.
- * No gate. Compute the level difference over exactly ten seconds. */
-struct filter { double u, v, p, q; };
-
-static double weighted(struct filter *f, double x)
-{
-    double a = x + 1.69065929318241 * f->u - 0.73248077421585 * f->v;
-    double y = 1.53512485958697 * a - 2.69169618940638 * f->u + 1.19839281085285 * f->v;
-    f->v = f->u;
-    f->u = a;
-    double b = y + 1.99004745483398 * f->p - 0.99007225036621 * f->q;
-    double z = b - 2 * f->p + f->q;
-    f->q = f->p;
-    f->p = b;
-    return z * z;
-}
-
-static void calibrate(void)
-{
-    struct filter test = {0};
-    double power = 0;
-    for (int f = 0; f < SECOND; ++f)
-        power += weighted(&test, sin(tau * 997 * f / (double)SECOND));
-    CHECK(fabs(-0.691 + 10 * log10(power / (double)SECOND) + 3.01) < 0.01);
-}
-
-enum pattern { TONES, BURSTS, VOICE, PAN, UNRELATED, CONSTANT, AMBIGUOUS, FAST, REVERSED };
-
-/* Two five-second sections, then six more copies. Keep absolute level and
- * spectrum separate in PAN. UNRELATED uses a separate noise source. */
-static void repeat(enum pattern kind)
-{
-    seed = 991;
-    for (int f = 0; f < TRAIN; ++f) {
-        int b = f >= TRAIN / 2;
-        double t = (double)(f % (TRAIN / 2)) / (double)SECOND;
-        double y = sin(tau * (b ? 4000 : 400) * t);
-        double angle = tau / 8;
-        if (kind == BURSTS || kind == VOICE) {
-            double env = 0.6 + 0.38 * sin(tau * 3 * t);
-            if (b) y = env * noise();
-            else y = kind == VOICE ? voice(t) : env * sin(tau * 240 * t);
-        }
-        if (kind == PAN) {
-            y = sin(tau * 440 * t) * (b ? 0.25 : 1);
-            angle += 0.78 * sin(tau * 0.8 * t);
-        }
-        if (kind == UNRELATED) y = noise() * (b ? 0.2 : 1);
-        if (kind == AMBIGUOUS) y = sin(tau * 400 * t);
-        double x = kind == UNRELATED ? noise() * (b ? 0.2 : 1) : y;
-        double db = kind == CONSTANT ? 1 : (b ? 0.65 : -0.65);
-        x *= pow(10, db / 20);
-        bed[2*f] = bed[2*f+1] = (float)(0.2 * y * sqrt(0.5));
-        scene[2*f] = (float)(0.2 * x * cos(angle));
-        scene[2*f+1] = (float)(0.2 * x * sin(angle));
-    }
-    for (int f = TRAIN; f < TOTAL; ++f) {
-        int b = kind == FAST ? (f / (SECOND / 4)) % 2 : (f / TRAIN) % 2;
-        int from = b * TRAIN / 2 + f % (TRAIN / 2);
-        for (int c = 0; c < 2; ++c) {
-            bed[2*f+c] = bed[2*from+c];
-            scene[2*f+c] = scene[2*from+c];
-            if (kind == REVERSED)
-                scene[2*f+c] = (float)(bed[2*f+c] * pow(10, (b ? -0.65 : 0.65) / 20));
-        }
-    }
-}
-
-static void level(const char *name, enum pattern kind, unsigned policy)
-{
-    repeat(kind);
-    start(policy);
-    feed(BH_AUDIO, TRAIN);
-    feed(BH_FAULT, TOTAL - TRAIN);
-    CHECK(s.released == TOTAL && s.object_start == BH_NONE);
-    struct filter clean[2] = {{0}}, actual[2] = {{0}};
-    double a[41] = {0}, b[41] = {0};
-    for (int sec = 0; sec < 40; ++sec) {
-        a[sec+1] = a[sec];
-        b[sec+1] = b[sec];
-        for (int i = 2 * sec * SECOND; i < 2 * (sec + 1) * SECOND; ++i) {
-            a[sec+1] += weighted(&clean[i % 2], scene[i]);
-            b[sec+1] += weighted(&actual[i % 2], output[i]);
-        }
-    }
-    double total = 0, peak = 0;
-    for (int i = 10; i <= 30; ++i) {
-        double error = fabs(10 * log10((b[i+10] - b[i]) / (a[i+10] - a[i])));
-        CHECK(isfinite(error));
-        total += error;
-        peak = fmax(peak, error);
-    }
-    printf("%u,level,%s,%.8f,%.8f", policy, name, total / 21, peak);
-    finish();
-}
-
 int main(void)
 {
-    calibrate();
     unsigned last = 0;
 #ifndef ORIGINAL
-    last = BH_RETRY | BH_FOLLOW;
+    last = BH_RETRY;
 #endif
     for (unsigned p = 0; p <= last; ++p) {
         recovery("Tone", TONE, NORMAL, 5, p);
@@ -267,14 +169,5 @@ int main(void)
         recovery("Inverted samples", TONE, INVERT, 1, p);
         recovery("Wrong tone - 9 kHz", TONE, WRONG_BAND, 1, p);
         recovery("Wrong tone - 750 Hz", TONE, WRONG_TONE, 1, p);
-        level("Two tones", TONES, p);
-        level("Tone and noise bursts", BURSTS, p);
-        level("Speech envelope and noise", VOICE, p);
-        level("Moving object", PAN, p);
-        level("Independent noise", UNRELATED, p);
-        level("Fixed ratio", CONSTANT, p);
-        level("Indistinguishable sections", AMBIGUOUS, p);
-        level("Fast changes", FAST, p);
-        level("Reversed relationship", REVERSED, p);
     }
 }

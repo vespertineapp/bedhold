@@ -6,7 +6,7 @@ from statistics import mean, median
 import sys
 
 sources = {"scene": 17, "joc-714.ec3": 10, "joc-916.ec3": 10}
-modes = ("player", "off", "retry", "follow", "both")
+modes = ("player", "off", "retry")
 rows = {}
 
 

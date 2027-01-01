@@ -65,10 +65,12 @@ final class BedholdTests: XCTestCase {
     }
 
     func testOptions() throws {
-        XCTAssertThrowsError(try Bedhold(channels: 1, options: .init(rawValue: .max))) {
-            XCTAssertEqual($0 as? Bedhold.Failure, .range)
+        for bits: UInt32 in [2, 3, .max] {
+            XCTAssertThrowsError(try Bedhold(channels: 1, options: .init(rawValue: bits))) {
+                XCTAssertEqual($0 as? Bedhold.Failure, .range)
+            }
         }
-        let b = try Bedhold(channels: 1, options: [.retry, .follow])
+        let b = try Bedhold(channels: 1, options: .retry)
         let mix = [Float](repeating: 0.25, count: 1536)
         for wait in [6144, Bedhold.cooldownFrames] {
             _ = try run(b, .fault)

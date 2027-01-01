@@ -139,6 +139,6 @@ static void exercise(unsigned options, unsigned seeds, int steps)
 int main(void)
 {
     exercise(0, 512, 80);
-    exercise(BH_RETRY | BH_FOLLOW, 128, 160);
+    exercise(BH_RETRY, 128, 160);
     return 0;
 }

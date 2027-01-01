@@ -44,7 +44,7 @@ static double measure(bh *b, size_t rendered)
 
 int main(int argc, char **argv)
 {
-    if (argc > 2 || (argc == 2 && strcmp(argv[1], "--both"))) return 1;
+    if (argc > 2 || (argc == 2 && strcmp(argv[1], "--retry"))) return 1;
     const int layouts[] = {2, 8, 12, 16};
     for (size_t i = 0; i < BLOCK * BH_MAX_CHANNELS; ++i) {
         mix[i] = (float)((int)(i * 397 % 1024) - 512) / 2048;
@@ -59,7 +59,7 @@ int main(int argc, char **argv)
         int channels = layouts[i];
         bh *b;
         size_t n;
-        unsigned options = argc == 2 ? BH_RETRY | BH_FOLLOW : 0;
+        unsigned options = argc == 2 ? BH_RETRY : 0;
         if (bh_create_with_options(&b, channels, -1, options) != BH_OK) return 1;
         if (bh_process(b, BH_AUDIO, mix, BLOCK, scene, BLOCK, out, BLOCK, &n) != BH_OK
             || n != BLOCK - BH_FADE) return 1;

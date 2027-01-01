@@ -64,7 +64,7 @@ def main():
     original = manifest.read_bytes()
     marker = b'.testTarget(name: "VespertineAudioTests", dependencies: ['
     if original.count(marker) != 1:
-        raise RuntimeError("Expected the VespertineKit manifest at 13fac353")
+        raise RuntimeError("Expected the manifest from Vespertine's earlier single-return version")
     added = b''' .target(name: "CBedholdTrial", path: "Tests/CBedholdTrial"),
         .testTarget(name: "BedholdStreamChecks", dependencies: [
             "VespertineAudio", "CBedholdTrial", .product(name: "SFBAudioEngine", package: "SFBAudioEngine")

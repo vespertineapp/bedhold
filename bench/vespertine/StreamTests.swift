@@ -12,14 +12,12 @@ import Testing
 
 private typealias Input = SceneLongTests.Input
 private enum Mode: String, CaseIterable {
-    case player, off, retry, follow, both
+    case player, off, retry
 
     var flags: UInt32 {
         switch self {
         case .player, .off: 0
         case .retry: UInt32(BH_RETRY)
-        case .follow: UInt32(BH_FOLLOW)
-        case .both: UInt32(BH_RETRY | BH_FOLLOW)
         }
     }
 }
