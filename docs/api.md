@@ -26,7 +26,6 @@ Bedhold does no clipping. Leave headroom downstream for a gain of two.
 ```c
 typedef struct bh bh;
 bh_error bh_create(bh **instance, int channels, int lfe);
-bh_error bh_create_with_lfe_mask(bh **instance, int channels, uint32_t lfe_mask);
 void bh_destroy(bh *instance);
 ```
 
@@ -36,20 +35,33 @@ channel, or −1 if absent. Its samples contribute to gain estimation and
 playback, and are left out of the return energy sums. Creation allocates
 all storage once. On failure the destination is unchanged.
 
-For multiple discrete LFE feeds use `bh_create_with_lfe_mask`. Set bit
-`i` for each LFE column in the interleaved buffers after routing. For
-example, two feeds in slots zero and one of a 24-channel mix use mask
-`3`. A zero mask is equivalent to `lfe = -1`. Any bit outside the layout
-returns `BH_RANGE`. Each marked column still plays, contributes to gain
-estimation and fades with the rest of the mix. The return check skips
-all marked columns. Count the feeds in the audio, even if a receiver
-sends one feed to several subwoofers. If every column is marked, the
-return check always sees a quiet window. Playback stays on the bed
-after a fault.
-
 Use each handle serially, including queries. Separate timelines can run
 independently. Call `bh_destroy` once when finished, even after `BH_END`.
 It accepts `NULL` and discards any pending output.
+
+### Multiple LFE feeds
+
+```c
+bh_error bh_create_with_lfe_mask(bh **instance, int channels, uint32_t mask);
+bh_error bh_set_lfe_mask(bh *instance, uint32_t mask);
+```
+
+Set bit `i` for each discrete LFE column after routing. A zero mask
+clears the selection. Bits outside the layout return `BH_RANGE`.
+Each marked column still plays, contributes to gain estimation and
+fades with the mix. The return checks skip all marked columns. If all
+columns are marked, every check sees a quiet window and the bed keeps
+playing after a fault. Count the feeds in the audio even if a receiver
+sends one feed to several subwoofers.
+
+Use `bh_create_with_lfe_mask` for the default policy. To preserve other
+creation options, call `bh_set_lfe_mask` on a newly created handle.
+It replaces the initial LFE index or previous mask. After the first bed
+frame, fault or end event, it returns `BH_STATE`. Failed calls leave
+the selection unchanged.
+
+Swift provides `try Bedhold(channels: 24, lfeMask: 3)` for feeds in
+columns 0 and 1, and `try timeline.setLFEMask(3)` for a new timeline.
 
 ## Processing
 
@@ -124,7 +136,7 @@ end of input, so its marker may equal the stream length.
 | --- | --- |
 | `BH_OK` | Success (zero) |
 | `BH_ARGUMENT` | Missing required pointer, scene with wait or fault, or input with end |
-| `BH_RANGE` | Invalid channel count, LFE index or mask, event, input length, allocation size or a received count that would reach or exceed `BH_NONE` |
+| `BH_RANGE` | Invalid channel count, LFE index, event, input length, allocation size or a received count that would reach or exceed `BH_NONE` |
 | `BH_MEMORY` | Creation could not allocate storage |
 | `BH_STATE` | Fresh or sync unavailable, or processing after end |
 | `BH_ALIGNMENT` | Scene ahead of available bed, or an active scene would lag by more than 4,096 frames without a fault |
@@ -137,8 +149,7 @@ Import the `Bedhold` product. The final class `Bedhold` owns and releases
 the handle. Use the same serial access and disjoint buffers as in C.
 
 ```swift
-public convenience init(channels: Int, lfe: Int? = nil) throws
-public init(channels: Int, lfeMask: UInt32) throws
+public init(channels: Int, lfe: Int? = nil) throws
 public let channels: Int
 public static let maxBlockFrames: Int
 public static let maxOutputFrames: Int

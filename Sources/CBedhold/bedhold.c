@@ -17,11 +17,12 @@ enum { RING = BH_WINDOW + BH_MAX_LAG, TIMEOUT = 2 * BH_RATE };
 
 struct bh {
     bh_status status;
-    int channels;
-    uint32_t lfe_mask;
+    int channels, lfe;
     double scene_power, bed_power;
     int age, warm;
     bool checking, quiet;
+
+    uint32_t lfe_mask; /* Replaces the single index when set at setup. */
 
     /* From front: 'held' pairs, then 'queued - held' bed-only frames.
      * Both rings wrap together. One extra frame fits before each release. */
@@ -34,14 +35,6 @@ bh_error bh_create(bh **instance, int channels, int lfe)
     if (!instance) return BH_ARGUMENT;
     if (channels < 1 || channels > BH_MAX_CHANNELS || lfe < -1 || lfe >= channels)
         return BH_RANGE;
-    return bh_create_with_lfe_mask(instance, channels, lfe < 0 ? 0 : UINT32_C(1) << lfe);
-}
-
-bh_error bh_create_with_lfe_mask(bh **instance, int channels, uint32_t lfe_mask)
-{
-    if (!instance) return BH_ARGUMENT;
-    if (channels < 1 || channels > BH_MAX_CHANNELS || (lfe_mask >> channels))
-        return BH_RANGE;
     size_t samples = (size_t)channels * RING;
     if (samples > (SIZE_MAX - sizeof(bh)) / (2 * sizeof(float))) return BH_RANGE;
     bh *b = malloc(sizeof *b + 2 * samples * sizeof(float));
@@ -51,11 +44,31 @@ bh_error bh_create_with_lfe_mask(bh **instance, int channels, uint32_t lfe_mask)
     *b = (bh){
         .status = { .mode = BH_OBJECTS, .bed_start = BH_NONE,
                     .object_start = BH_NONE, .final_bed = BH_NONE, .gain = 1 },
-        .channels = channels, .lfe_mask = lfe_mask,
+        .channels = channels, .lfe = lfe,
         .bed = data, .scene = data + samples
     };
     *instance = b;
     return BH_OK;
+}
+
+bh_error bh_set_lfe_mask(bh *b, uint32_t mask)
+{
+    if (!b) return BH_ARGUMENT;
+    if (mask >> b->channels) return BH_RANGE;
+    if (b->status.received || b->status.mode != BH_OBJECTS) return BH_STATE;
+    b->lfe = -1;
+    b->lfe_mask = mask;
+    return BH_OK;
+}
+
+bh_error bh_create_with_lfe_mask(bh **instance, int channels, uint32_t mask)
+{
+    if (!instance) return BH_ARGUMENT;
+    if (channels < 1 || channels > BH_MAX_CHANNELS || (mask >> channels))
+        return BH_RANGE;
+    bh_error error = bh_create(instance, channels, -1);
+    if (error == BH_OK) (*instance)->lfe_mask = mask;
+    return error;
 }
 
 void bh_destroy(bh *b)
@@ -127,6 +140,7 @@ static void judge(bh *b, float **out)
     double candidate = 0, reference = 0;
     for (int c = 0; c < b->channels; ++c) {
         if (b->lfe_mask & (UINT32_C(1) << c)) continue;
+        if (c == b->lfe) continue;
         for (size_t f = 0; f < BH_WINDOW; ++f) {
             size_t i = offset(b, f) + (size_t)c;
             double x = b->scene[i], y = b->bed[i] * b->status.gain;

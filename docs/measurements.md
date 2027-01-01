@@ -67,20 +67,29 @@ macOS. These figures exclude caller buffers, allocator bookkeeping and the
 rest of the process. At 12 channels, a separate full-size output buffer
 takes another 711,168 bytes.
 
+## Discrete LFE feeds
+
+The [LFE mask test](../tests/masks.c) compares two ways to configure
+the same feeds. One timeline starts with a mask and receives every
+call. The other replaces a single LFE index with the mask and replays
+only accepted calls. With 256 seeds on x86-64 Linux, 6,177 of 20,736
+calls were rejected. All accepted calls produced identical samples and
+status. Of 217 returns, 185 used multiple LFE feeds. Run `make fuzz`
+to repeat the test alongside the other stateful checks.
+
 ## Library tests
 
-Only synthetic PCM was used to test Bedhold. On x86-64 Linux, the
-[C suite](../tests/test.c) ran 4,841 timelines. It covers all 4,096 allowed
+Only synthetic PCM was used to test Bedhold. On the Mac above, the
+[C suite](../tests/test.c) ran 4,825 timelines. It covers all 4,096 allowed
 nonempty block sizes in mono and eight block sizes on each other layout
 through 24 channels for the same fault, return and later fault. The
 [WAV checks](../tests/wav.py) cover 39 cases. The [stateful test](../tests/fuzz.c)
-uses 512 repeatable seeds for the original constructor and 256 for
-LFE masks. Of 62,208 calls, 18,539 were rejected. The 641 returns
-included 185 with multiple LFE feeds. See [Contributing](../CONTRIBUTING.md) for the commands.
+uses 512 repeatable seeds, 41,472 calls, 12,362 rejected calls and 424
+returns. See [Contributing](../CONTRIBUTING.md) for the commands.
 
 Run `sh tools/coverage.sh` with Clang, llvm-profdata and llvm-cov.
-For `bedhold.c` alone, the C suite with Clang 17 on x86-64 Linux covered
-188/188 lines, 13/13 functions and 187/190 branch outcomes (98.42%).
+For `bedhold.c` alone, the C suite with Apple LLVM 21 covered 182/182
+lines, 12/12 functions and 177/180 branch outcomes (98.33%).
 `build/coverage/branches.txt` shows each outcome. The unexercised paths
 are the allocation-size overflow guard (unreachable for a valid layout
 on this machine), allocation failure (no forced failure), and reaching

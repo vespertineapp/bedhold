@@ -68,6 +68,28 @@ final class BedholdTests: XCTestCase {
         XCTAssertEqual(Array(output.prefix(3)), [1, 0.25, -1])
     }
 
+    func testReplaceLFESelectionBeforePlayback() throws {
+        let b = try Bedhold(channels: 2, lfe: 1)
+        try b.setLFEMask(0b11)
+        try b.setLFEMask(0b01)
+        XCTAssertThrowsError(try b.setLFEMask(0b100)) {
+            XCTAssertEqual($0 as? Bedhold.Failure, .range)
+        }
+        _ = try run(b, .fault)
+        XCTAssertThrowsError(try b.setLFEMask(0)) {
+            XCTAssertEqual($0 as? Bedhold.Failure, .state)
+        }
+        // The right channel must count even though it was initially marked.
+        let bed = [Float](repeating: 0.25, count: 1536 * 2)
+        var scene = bed
+        for i in stride(from: 0, to: scene.count, by: 2) { scene[i] = 1 }
+        for i in 0..<9 {
+            _ = try run(b, i == 0 ? .fresh : (i == 4 ? .sync : .audio), bed, scene)
+        }
+        XCTAssertEqual(b.status.objectStart, 6144)
+        _ = try run(b, .end)
+    }
+
     func testInvalidInputsDoNotAdvance() throws {
         XCTAssertThrowsError(try Bedhold(channels: Int.max))
         XCTAssertThrowsError(try Bedhold(channels: 1, lfe: -1))

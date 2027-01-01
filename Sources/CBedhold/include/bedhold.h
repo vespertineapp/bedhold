@@ -58,11 +58,15 @@ typedef struct {
 /* One instance per timeline, used serially. lfe is a zero-based channel or -1.
  * Creation reserves all storage. Destroy accepts NULL. */
 bh_error bh_create(bh **instance, int channels, int lfe);
-/* Multiple discrete LFE feeds. Bit i marks interleaved channel i to omit
- * from the return energy check. Bits outside the layout are invalid. */
-bh_error bh_create_with_lfe_mask(bh **instance, int channels, uint32_t lfe_mask);
 void bh_destroy(bh *instance);
 bh_error bh_get_status(const bh *instance, bh_status *status);
+
+/* Bit i marks interleaved column i as LFE. The return checks skip every
+ * marked column. Bits outside the layout return BH_RANGE. On any new
+ * handle, bh_set_lfe_mask replaces the original index or previous mask.
+ * After receiving audio, a fault or end of input it returns BH_STATE. */
+bh_error bh_create_with_lfe_mask(bh **instance, int channels, uint32_t mask);
+bh_error bh_set_lfe_mask(bh *instance, uint32_t mask);
 
 /* Interleaved 48 kHz floats, finite, absolute value <= 64. Counts and output
  * capacity are in FRAMES, each containing 'channels' floats. Each input may

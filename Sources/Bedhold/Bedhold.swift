@@ -69,20 +69,25 @@ public final class Bedhold {
     }
 
     /// LFE is a zero-based index. Omit it for a layout without LFE.
-    public convenience init(channels: Int, lfe: Int? = nil) throws {
+    public init(channels: Int, lfe: Int? = nil) throws {
         guard (1...Int(BH_MAX_CHANNELS)).contains(channels),
               lfe.map({ (0..<channels).contains($0) }) ?? true else { throw Failure.range }
-        try self.init(channels: channels, lfeMask: lfe.map { UInt32(1) << $0 } ?? 0)
-    }
-
-    /// Set bit i for each discrete LFE feed at interleaved column i.
-    public init(channels: Int, lfeMask: UInt32) throws {
-        guard (1...Int(BH_MAX_CHANNELS)).contains(channels) else { throw Failure.range }
         var p: OpaquePointer?
-        try Failure.check(bh_create_with_lfe_mask(&p, Int32(channels), lfeMask))
+        try Failure.check(bh_create(&p, Int32(channels), Int32(lfe ?? -1)))
         guard let p else { throw Failure.memory }
         handle = p
         self.channels = channels
+    }
+
+    /// Bit i marks a discrete LFE feed at interleaved column i.
+    public convenience init(channels: Int, lfeMask: UInt32) throws {
+        try self.init(channels: channels)
+        try setLFEMask(lfeMask)
+    }
+
+    /// Replace the initial LFE selection before submitting audio, a fault or an end event.
+    public func setLFEMask(_ mask: UInt32) throws {
+        try Failure.check(bh_set_lfe_mask(handle, mask))
     }
 
     deinit { bh_destroy(handle) }

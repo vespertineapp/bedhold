@@ -258,6 +258,7 @@ static void partitions(void)
 static void two_lfe(void)
 {
     bh *invalid = NULL;
+    CHECK(bh_set_lfe_mask(NULL, 1) == BH_ARGUMENT);
     CHECK(bh_create_with_lfe_mask(NULL, 24, 3) == BH_ARGUMENT);
     CHECK(bh_create_with_lfe_mask(&invalid, 32, 0) == BH_RANGE);
     CHECK(bh_create_with_lfe_mask(&invalid, 0, 0) == BH_RANGE);
@@ -303,6 +304,15 @@ static void two_lfe(void)
  * gain and play the bed, but offers no evidence for a return to objects. */
 static void mask_boundaries(void)
 {
+    start(2, 1, 1536);
+    CHECK(bh_set_lfe_mask(b, 3) == BH_OK);
+    CHECK(bh_set_lfe_mask(b, 0) == BH_OK);
+    push(BH_END, 0, 0, 0);
+    CHECK(s.mode == BH_FINISHED && !s.received && !s.released);
+    CHECK(bh_set_lfe_mask(b, 1) == BH_STATE);
+    bh_destroy(b);
+    ++timelines;
+
     channels = 2;
     block = 1536;
     for (size_t i = 0; i < FRAMES * channels; ++i) {
@@ -311,6 +321,7 @@ static void mask_boundaries(void)
     }
     for (uint32_t mask = 0; mask <= 3; ++mask) {
         CHECK(bh_create_with_lfe_mask(&b, 2, mask) == BH_OK);
+        CHECK(bh_set_lfe_mask(b, 4) == BH_RANGE);
         bh *original = b;
         CHECK(bh_create_with_lfe_mask(&b, INT_MIN, 0) == BH_RANGE && b == original);
         CHECK(bh_create_with_lfe_mask(&b, INT_MAX, 0) == BH_RANGE && b == original);
@@ -318,6 +329,7 @@ static void mask_boundaries(void)
         CHECK(bh_create_with_lfe_mask(&b, 2, mask | 4) == BH_RANGE && b == original);
         CHECK(bh_get_status(b, &s) == BH_OK);
         feed(BH_AUDIO, HIT);
+        CHECK(bh_set_lfe_mask(b, mask ^ 3) == BH_STATE);
         feed(BH_FAULT, NEW - HIT);
         CHECK(s.gain == 1.5f && s.bed_start == HIT);
         feed(BH_FRESH, BH_DWELL);
