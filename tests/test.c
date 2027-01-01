@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "bedhold.h"
+#include <limits.h>
 #include <math.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -298,6 +299,37 @@ static void two_lfe(void)
     }
 }
 
+/* Compare the empty and full masks. A bass-only layout can still establish
+ * gain and play the bed, but offers no evidence for a return to objects. */
+static void mask_boundaries(void)
+{
+    channels = 2;
+    block = 1536;
+    for (size_t i = 0; i < FRAMES * channels; ++i) {
+        bed[i] = 0.25f;
+        scene[i] = -0.375f;
+    }
+    for (uint32_t mask = 0; mask <= 3; ++mask) {
+        CHECK(bh_create_with_lfe_mask(&b, 2, mask) == BH_OK);
+        bh *original = b;
+        CHECK(bh_create_with_lfe_mask(&b, INT_MIN, 0) == BH_RANGE && b == original);
+        CHECK(bh_create_with_lfe_mask(&b, INT_MAX, 0) == BH_RANGE && b == original);
+        CHECK(bh_create_with_lfe_mask(&b, 24, UINT32_MAX) == BH_RANGE && b == original);
+        CHECK(bh_create_with_lfe_mask(&b, 2, mask | 4) == BH_RANGE && b == original);
+        CHECK(bh_get_status(b, &s) == BH_OK);
+        feed(BH_AUDIO, HIT);
+        feed(BH_FAULT, NEW - HIT);
+        CHECK(s.gain == 1.5f && s.bed_start == HIT);
+        feed(BH_FRESH, BH_DWELL);
+        feed(BH_SYNC, BH_WINDOW);
+        CHECK(s.mode == (mask == 3 ? BH_VERIFYING : BH_OBJECTS));
+        CHECK(s.object_start == (mask == 3 ? BH_NONE : BACK));
+        finish();
+        for (size_t i = (BACK + BH_FADE) * channels; i < s.released * channels; ++i)
+            CHECK(result[i] == (mask == 3 ? 0.375f : -0.375f));
+    }
+}
+
 static void verification(void)
 {
     const struct { float db; int accept; } levels[] = {
@@ -520,11 +552,12 @@ int main(void)
     partitions();
     verification();
     two_lfe();
+    mask_boundaries();
     quiet();
     budgets();
     full_window();
     catch_up();
     errors();
-    printf("PASS: 12 groups, %zu timelines, 1..24 channels, every block size 1..4096\n", timelines);
+    printf("PASS: 13 groups, %zu timelines, 1..24 channels, every block size 1..4096\n", timelines);
     return 0;
 }

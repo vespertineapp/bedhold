@@ -43,7 +43,9 @@ example, two feeds in slots zero and one of a 24-channel mix use mask
 returns `BH_RANGE`. Each marked column still plays, contributes to gain
 estimation and fades with the rest of the mix. The return check skips
 all marked columns. Count the feeds in the audio, even if a receiver
-sends one feed to several subwoofers.
+sends one feed to several subwoofers. If every column is marked, the
+return check always sees a quiet window. Playback stays on the bed
+after a fault.
 
 Use each handle serially, including queries. Separate timelines can run
 independently. Call `bh_destroy` once when finished, even after `BH_END`.
@@ -122,7 +124,7 @@ end of input, so its marker may equal the stream length.
 | --- | --- |
 | `BH_OK` | Success (zero) |
 | `BH_ARGUMENT` | Missing required pointer, scene with wait or fault, or input with end |
-| `BH_RANGE` | Invalid channel count, LFE index, event, input length, allocation size or a received count that would reach or exceed `BH_NONE` |
+| `BH_RANGE` | Invalid channel count, LFE index or mask, event, input length, allocation size or a received count that would reach or exceed `BH_NONE` |
 | `BH_MEMORY` | Creation could not allocate storage |
 | `BH_STATE` | Fresh or sync unavailable, or processing after end |
 | `BH_ALIGNMENT` | Scene ahead of available bed, or an active scene would lag by more than 4,096 frames without a fault |

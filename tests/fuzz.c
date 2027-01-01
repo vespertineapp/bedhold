@@ -36,16 +36,23 @@ static void check_error(bh_status a, bh_status z)
 
 int main(void)
 {
-    unsigned errors = 0, returns = 0, calls = 0;
-    for (seed = 1; seed <= 512; ++seed) {
+    enum { SINGLE = 512, MASKS = 256 };
+    unsigned errors = 0, returns = 0, calls = 0, multi_returns = 0;
+    for (seed = 1; seed <= SINGLE + MASKS; ++seed) {
         memset(scene, 0, sizeof scene);
         step = -1;
         size_t channels = 1 + random_word() % BH_MAX_CHANNELS;
         bh *b;
         bh_status s;
         step = 0;
-        int lfe = (int)(random_word() % (channels + 1)) - 1;
-        CHECK(bh_create(&b, (int)channels, lfe) == BH_OK);
+        uint32_t mask = 0;
+        if (seed <= SINGLE) {
+            int lfe = (int)(random_word() % (channels + 1)) - 1;
+            CHECK(bh_create(&b, (int)channels, lfe) == BH_OK);
+        } else {
+            mask = random_word() & ((UINT32_C(1) << channels) - 1);
+            CHECK(bh_create_with_lfe_mask(&b, (int)channels, mask) == BH_OK);
+        }
         CHECK(bh_get_status(b, &s) == BH_OK);
         for (; step <= 80; ++step) {
             uint32_t word = random_word();
@@ -107,9 +114,11 @@ int main(void)
         }
         CHECK(s.mode == BH_FINISHED && s.received == s.released);
         returns += s.object_start != BH_NONE;
+        if (mask && (mask & (mask - 1))) multi_returns += s.object_start != BH_NONE;
         bh_destroy(b);
     }
-    CHECK(errors && returns);
-    printf("PASS: 512 seeds, %u calls, %u rejected calls, %u returns\n", calls, errors, returns);
+    CHECK(errors && returns && multi_returns);
+    printf("PASS: %d seeds, %u calls, %u rejected calls, %u returns (%u with multiple LFE feeds)\n",
+           SINGLE + MASKS, calls, errors, returns, multi_returns);
     return 0;
 }
