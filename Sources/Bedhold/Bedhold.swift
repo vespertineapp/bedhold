@@ -92,6 +92,17 @@ public final class Bedhold {
         self.channels = channels
     }
 
+    /// Bit i marks a discrete LFE feed at interleaved column i.
+    public convenience init(channels: Int, lfeMask: UInt32) throws {
+        try self.init(channels: channels)
+        try setLFEMask(lfeMask)
+    }
+
+    /// Replace the initial LFE selection before submitting audio, a fault or an end event.
+    public func setLFEMask(_ mask: UInt32) throws {
+        try Failure.check(bh_set_lfe_mask(handle, mask))
+    }
+
     deinit { bh_destroy(handle) }
 
     /// Buffers contain interleaved samples. Returns the number of complete frames

@@ -18,8 +18,11 @@ snapshot with the corresponding output. A UI thread should read that copy.
    source origins, compensating for decoder priming, trimming and fixed
    processing delays. Tag frames upstream. Equal buffer lengths alone say
    nothing about alignment. Remove duplicates and check for missing frames.
-3. Create a timeline with the channel count and optional LFE index. Use a
-   separate scratch buffer of `BH_MAX_OUTPUT * channels` floats. Apply
+3. Create a timeline with the channel count and optional LFE index.
+   For multiple discrete LFE feeds, call `bh_create_with_lfe_mask` using
+   **post-routing** column indices. For example, if routing moves the two
+   LFE feeds to columns 3 and 11, the mask is `(1u << 3) | (1u << 11)`.
+   Use a separate scratch buffer of `BH_MAX_OUTPUT * channels` floats. Apply
    common volume, room processing and any device rate conversion downstream.
 
 ## Size the queue

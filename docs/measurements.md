@@ -70,9 +70,19 @@ decoding and device I/O.
 The allocation holds a 136-byte handle on this Mac and two rings of
 10,720 frames each. Caller buffers are separate.
 
+## Discrete LFE feeds
+
+The [LFE mask test](../tests/masks.c) compares two ways to configure
+the same feeds. One timeline starts with a mask and receives every
+call. The other replaces a single LFE index with the mask and replays
+only accepted calls. With 256 seeds on x86-64 Linux, 6,177 of 20,736
+calls were rejected. All accepted calls produced identical samples and
+status. Of 217 returns, 185 used multiple LFE feeds. Run `make fuzz`
+to repeat the test alongside the other stateful checks.
+
 ## Library tests
 
-The [C suite](../tests/test.c) ran 4,825 timelines, including every
+The [C suite](../tests/test.c) ran 4,842 timelines, including every
 block size from 1 through 4,096 in mono. The [retry tests](../tests/options.c)
 compared aligned input with random splits and delayed rendering on
 1–24 channels. The [WAV checks](../tests/wav.py) covered 39 cases.

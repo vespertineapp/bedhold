@@ -278,6 +278,33 @@ static void delayed(void)
     }
 }
 
+/* Two LFE feeds agree at the first return and differ at the second, where
+ * the stricter check must skip both. Marking only one rejects the scene. */
+static void masked(void)
+{
+    for (int both = 0; both <= 1; ++both) {
+        start(BH_RETRY, 4, 0, 997);
+        CHECK(bh_set_lfe_mask(track, both ? 10 : 2) == BH_OK);
+        for (size_t i = 0; i < 4 * FRAMES; ++i) bed[i] = scene[i] = 0.1f;
+        for (size_t f = BH_DWELL + BH_WINDOW; f < FRAMES; ++f)
+            scene[4*f+1] = scene[4*f+3] = f % 2 ? 0.4f : -0.4f;
+        feed(BH_FAULT, 0);
+        feed(BH_FRESH, BH_DWELL);
+        feed(BH_SYNC, BH_WINDOW);
+        CHECK(s.mode == BH_OBJECTS && s.object_start == BH_DWELL);
+        feed(BH_FAULT, 0);
+        size_t again = (size_t)s.received;
+        feed(BH_FRESH, BH_COOLDOWN);
+        feed(BH_SYNC, BH_WINDOW);
+        CHECK(s.mode == (both ? BH_OBJECTS : BH_CHANNELS) && s.attempts == 2);
+        CHECK(s.object_start == (both ? again + BH_COOLDOWN : BH_DWELL));
+        finish();
+        for (size_t f = again + BH_COOLDOWN + BH_FADE; f < s.released; ++f)
+            for (size_t c = 0; c < 4; ++c)
+                CHECK(out[4*f+c] == (both ? scene[4*f+c] : bed[4*f+c]));
+    }
+}
+
 static void timeouts(void)
 {
     for (int quiet = 0; quiet <= 1; ++quiet) {
@@ -372,6 +399,7 @@ int main(void)
     initial();
     decisions();
     bands();
+    masked();
     timeouts();
     properties();
     puts("PASS: checked retries, sample boundaries and delayed returns");
