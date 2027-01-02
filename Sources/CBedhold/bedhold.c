@@ -22,6 +22,8 @@ struct bh {
     int age, warm;
     bool checking, quiet, retry, confirmed;
 
+    uint32_t lfe_mask; /* Replaces the single index when set at setup. */
+
     /* From front: 'held' pairs, then 'queued - held' bed-only frames.
      * Both rings wrap together. One extra frame fits before each release. */
     size_t front, held, queued;
@@ -53,6 +55,26 @@ bh_error bh_create_with_options(bh **instance, int channels, int lfe, unsigned o
     };
     *instance = b;
     return BH_OK;
+}
+
+bh_error bh_set_lfe_mask(bh *b, uint32_t mask)
+{
+    if (!b) return BH_ARGUMENT;
+    if (mask >> b->channels) return BH_RANGE;
+    if (b->status.received || b->status.mode != BH_OBJECTS) return BH_STATE;
+    b->lfe = -1;
+    b->lfe_mask = mask;
+    return BH_OK;
+}
+
+bh_error bh_create_with_lfe_mask(bh **instance, int channels, uint32_t mask)
+{
+    if (!instance) return BH_ARGUMENT;
+    if (channels < 1 || channels > BH_MAX_CHANNELS || (mask >> channels))
+        return BH_RANGE;
+    bh_error error = bh_create(instance, channels, -1);
+    if (error == BH_OK) (*instance)->lfe_mask = mask;
+    return error;
 }
 
 void bh_destroy(bh *b)
@@ -149,6 +171,7 @@ static void judge(bh *b, float **out)
     bool strict = retrying(b);
     double cross = 0, dx = 0, dy = 0;
     for (int c = 0; c < b->channels; ++c) {
+        if (b->lfe_mask & (UINT32_C(1) << c)) continue;
         if (c == b->lfe) continue;
         double last_x = 0, last_y = 0;
         for (size_t f = 0; f < BH_WINDOW; ++f) {

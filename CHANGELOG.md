@@ -6,6 +6,9 @@
   `.retry`. After a spent attempt, a return needs a second on channels
   and a stricter check. Three charged attempts cover the whole track.
 - The default still allows one return. Existing constructors are unchanged.
+- Layouts with several discrete LFE feeds can mark each one with
+  `bh_create_with_lfe_mask`, `bh_set_lfe_mask` or `lfeMask:` in Swift.
+  The return checks skip every marked channel.
 - Added [synthetic comparisons](docs/comparison.md) and
   [stream measurements](docs/measurements.md#measurements-in-vespertine).
 

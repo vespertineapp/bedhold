@@ -45,6 +45,30 @@ Use each handle serially, including queries. Separate timelines can run
 independently. Call `bh_destroy` once when finished, even after `BH_END`.
 It accepts `NULL` and discards any pending output.
 
+### Multiple LFE feeds
+
+```c
+bh_error bh_create_with_lfe_mask(bh **instance, int channels, uint32_t mask);
+bh_error bh_set_lfe_mask(bh *instance, uint32_t mask);
+```
+
+Set bit `i` for each discrete LFE column after routing. A zero mask
+clears the selection. Bits outside the layout return `BH_RANGE`.
+Each marked column still plays, contributes to gain estimation and
+fades with the mix. The return checks skip all marked columns. If all
+columns are marked, every check sees a quiet window and the bed keeps
+playing after a fault. Count the feeds in the audio even if a receiver
+sends one feed to several subwoofers.
+
+Use `bh_create_with_lfe_mask` for the default policy. To preserve other
+creation options, call `bh_set_lfe_mask` on a newly created handle.
+It replaces the initial LFE index or previous mask. After the first bed
+frame, fault or end event, it returns `BH_STATE`. Failed calls leave
+the selection unchanged.
+
+Swift provides `try Bedhold(channels: 24, lfeMask: 3)` for feeds in
+columns 0 and 1, and `try timeline.setLFEMask(3)` for a new timeline.
+
 ## Processing
 
 ```c

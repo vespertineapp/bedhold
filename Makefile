@@ -34,6 +34,9 @@ $(BUILD)/options: tests/options.c $(LIB)
 $(BUILD)/fuzz: tests/fuzz.c $(LIB)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
+$(BUILD)/masks: tests/masks.c $(LIB)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+
 $(BUILD)/bench: bench/bench.c $(LIB)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
@@ -64,8 +67,9 @@ test: $(BUILD)/test $(BUILD)/options $(BUILD)/bedhold-wav
 	$(BUILD)/options
 	python3 tests/wav.py $(BUILD)/bedhold-wav
 
-fuzz: $(BUILD)/fuzz
+fuzz: $(BUILD)/fuzz $(BUILD)/masks
 	$(BUILD)/fuzz
+	$(BUILD)/masks
 
 sanitize:
 	$(MAKE) BUILD=build/sanitize CFLAGS="$(CFLAGS) -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all" test fuzz compare
